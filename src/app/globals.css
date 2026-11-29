@@ -56,7 +56,7 @@ body {
     right: 0;
     display: flex;
     justify-content: center;
-    padding-bottom: env(safe-area-inset-bottom, 12px);
+    padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
     padding-top: 8px;
     z-index: 1000;
     pointer-events: none;
@@ -94,6 +94,8 @@ body {
     transition: color 0.2s ease;
     font-size: 11px;
     font-weight: 500;
+    min-width: 0;
+    min-height: 48px;
 }
 
 .navbar__item--active {
@@ -101,7 +103,10 @@ body {
 }
 
 .navbar__label {
+    max-width: 100%;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 @media (max-width: 480px) {
@@ -117,11 +122,12 @@ body {
 .navbar__lamp-indicator {
     position: absolute;
     top: -1px;
-    left: 50%;
-    transform: translateX(-50%);
+    left: 0;
+    right: 0;
     display: flex;
     flex-direction: column;
     align-items: center;
+    pointer-events: none;
 }
 
 .navbar__lamp-bar {
@@ -1274,17 +1280,19 @@ body {
     .navbar-wrapper {
         padding-left: 12px;
         padding-right: 12px;
-        padding-bottom: env(safe-area-inset-bottom, 8px);
+        padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
     }
 
     .navbar {
         width: 100%;
         justify-content: space-around;
+        gap: 2px;
         padding: 8px 4px;
     }
 
     .navbar__item {
-        flex: 1;
+        flex: 1 0 auto;
+        min-width: 44px;
         padding: 6px 4px;
         gap: 3px;
     }

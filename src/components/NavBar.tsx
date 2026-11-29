@@ -30,7 +30,7 @@ export function NavBar({ items }: NavBarProps) {
     return (
         <div className="navbar-wrapper">
             <LayoutGroup>
-                <nav className="navbar">
+                <nav className="navbar" aria-label="Hauptnavigation">
                     {items.map((item, index) => {
                         const Icon = item.icon;
                         const isActive = activeIndex === index;
@@ -40,8 +40,10 @@ export function NavBar({ items }: NavBarProps) {
                                 key={item.name}
                                 href={item.url}
                                 className={`navbar__item ${isActive ? 'navbar__item--active' : ''}`}
+                                aria-label={item.name}
+                                aria-current={isActive ? 'page' : undefined}
                             >
-                                <Icon size={20} strokeWidth={2.5} />
+                                <Icon size={20} strokeWidth={2.5} aria-hidden="true" />
                                 <span className="navbar__label">{item.name}</span>
 
                                 {isActive && (
@@ -49,6 +51,7 @@ export function NavBar({ items }: NavBarProps) {
                                         layoutId="navbar-lamp"
                                         className="navbar__lamp-indicator"
                                         initial={false}
+                                        aria-hidden="true"
                                         transition={{
                                             type: 'spring',
                                             stiffness: 300,
