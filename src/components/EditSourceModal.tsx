@@ -2,7 +2,10 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { TextInput, Button, Stack, Text, MultiSelect, Modal } from '@mantine/core';
+import { TextInput, Button, Stack, Text, MultiSelect, Modal, Select } from '@mantine/core'
+import { notifications } from '@mantine/notifications'
+import { useAuth } from './AuthProvider'
+import { shortsDetectionDescription } from '@/lib/shorts'
 import { supabase, Source, Category } from '@/lib/supabase';
 
 interface EditSourceModalProps {
@@ -14,28 +17,34 @@ interface EditSourceModalProps {
 }
 
 export function EditSourceModal({ opened, onClose, onSaved, source, categories }: EditSourceModalProps) {
-    const [title, setTitle] = useState('');
-    const [titleFilter, setTitleFilter] = useState('');
+    const { session } = useAuth()
+    const [shortsSetting, setShortsSetting] = useState<string | null>(source?.exclude_shorts == null ? 'inherit' : source.exclude_shorts ? 'exclude' : 'include')
+    const [assignmentsLoaded, setAssignmentsLoaded] = useState(false)
+    const [title, setTitle] = useState(source?.title || '')
+    const [titleFilter, setTitleFilter] = useState(source?.title_filter || '')
     const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
 
     // Load current data when modal opens
     useEffect(() => {
+        let cancelled = false
         if (opened && source) {
-            setTitle(source.title);
-            setTitleFilter(source.title_filter || '');
-            setError('');
 
             // Load current category assignments
             supabase
                 .from('source_categories')
                 .select('category_id')
                 .eq('source_id', source.id)
-                .then(({ data }) => {
+                .then(({ data, error }) => {
+                    if (cancelled) return
+                    if (error) { setError('Die Kategorien konnten nicht geladen werden.')
+                        return }
                     setSelectedCategories((data || []).map(d => d.category_id));
+                    setAssignmentsLoaded(true)
                 });
         }
+        return () => { cancelled = true }
     }, [opened, source]);
 
     const handleSave = async () => {
@@ -45,30 +54,19 @@ export function EditSourceModal({ opened, onClose, onSaved, source, categories }
 
         try {
             // Update title
-            const { error: updateErr } = await supabase
-                .from('sources')
-                .update({
-                    title: title.trim(),
-                    title_filter: titleFilter.trim() || null,
-                    updated_at: new Date().toISOString(),
-                })
-                .eq('id', source.id);
+            const { error: updateErr } = await supabase.rpc('save_source_settings', {
+                p_source_id: source.id, p_title: title.trim(), p_title_filter: titleFilter.trim() || null,
+                p_exclude_shorts: shortsSetting === 'inherit' ? null : shortsSetting === 'exclude',
+                p_category_ids: selectedCategories,
+            })
 
             if (updateErr) throw updateErr;
 
-            // Update category assignments: delete old, insert new
-            await supabase
-                .from('source_categories')
-                .delete()
-                .eq('source_id', source.id);
-
-            if (selectedCategories.length > 0) {
-                const assignments = selectedCategories.map(catId => ({
-                    source_id: source.id,
-                    category_id: catId,
-                }));
-                await supabase.from('source_categories').insert(assignments);
-            }
+            const response = await fetch('/api/sync', {
+                method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token}` },
+                body: JSON.stringify({ sourceId: source.id }),
+            }).catch(() => null)
+            if (!response?.ok) notifications.show({ color: 'orange', message: 'Der Kanal wurde gespeichert. Bitte aktualisiere den Feed erneut, um weitere Videos zu importieren.' })
 
             onSaved();
             onClose();
@@ -96,6 +94,9 @@ export function EditSourceModal({ opened, onClose, onSaved, source, categories }
             }}
         >
             <Stack gap="md">
+                <Select label="Shorts" description={`Eine eigene Vorgabe hat Vorrang vor der Kategorie. ${shortsDetectionDescription}`}
+                    value={shortsSetting} onChange={setShortsSetting} allowDeselect={false}
+                    data={[{ value: 'inherit', label: 'Kategorie übernehmen' }, { value: 'exclude', label: 'Shorts ausblenden' }, { value: 'include', label: 'Shorts anzeigen' }]} />
                 <TextInput
                     label="Titel"
                     placeholder="Name der Quelle"
@@ -136,7 +137,7 @@ export function EditSourceModal({ opened, onClose, onSaved, source, categories }
                 <Button
                     onClick={handleSave}
                     loading={loading}
-                    disabled={!title.trim()}
+                    disabled={!title.trim() || !assignmentsLoaded}
                     styles={{ root: { backgroundColor: '#fff', color: '#000' } }}
                 >
                     Speichern

@@ -97,6 +97,8 @@ export const theme = createTheme({
         },
         Modal: {
             defaultProps: {
+                zIndex: 3000,
+                closeButtonProps: { 'aria-label': 'Schließen' },
                 centered: true,
                 overlayProps: {
                     opacity: 0.55,
@@ -112,7 +114,11 @@ export const theme = createTheme({
         Select: {
             defaultProps: {
                 size: 'md',
+                comboboxProps: { zIndex: 3100 },
             },
+        },
+        MultiSelect: {
+            defaultProps: { comboboxProps: { zIndex: 3100 } },
         },
     },
 });

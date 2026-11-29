@@ -9,6 +9,7 @@ import { supabase, Category } from '@/lib/supabase';
 import { CategoryModal } from '@/components/CategoryModal';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import Link from 'next/link';
+import { notifications } from '@mantine/notifications'
 
 export default function CategoriesPage() {
     const router = useRouter();
@@ -20,6 +21,7 @@ export default function CategoriesPage() {
     const [editCategory, setEditCategory] = useState<Category | null>(null);
     const [deleteCategory, setDeleteCategory] = useState<Category | null>(null);
     const [deleting, setDeleting] = useState(false);
+    const [error, setError] = useState('')
 
     useEffect(() => {
         if (!authLoading && !user) {
@@ -29,13 +31,18 @@ export default function CategoriesPage() {
 
     const loadData = async () => {
         if (!user) return;
-        setLoading(true);
 
-        const { data: cats } = await supabase
+        const { data: cats, error } = await supabase
             .from('categories')
             .select('*')
             .eq('user_id', user.id)
             .order('position', { ascending: true });
+        if (error) {
+            setError('Deine Kategorien konnten nicht geladen werden. Prüfe die Datenbankverbindung.')
+            setLoading(false)
+            return
+        }
+        setError('')
 
         setCategories(cats || []);
 
@@ -56,7 +63,8 @@ export default function CategoriesPage() {
     };
 
     useEffect(() => {
-        loadData();
+        const timer = window.setTimeout(() => { void loadData() }, 0)
+        return () => window.clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [user]);
 
@@ -64,7 +72,12 @@ export default function CategoriesPage() {
         if (!deleteCategory) return;
         setDeleting(true);
 
-        await supabase.from('categories').delete().eq('id', deleteCategory.id);
+        const { error } = await supabase.from('categories').delete().eq('id', deleteCategory.id)
+        if (error) {
+            notifications.show({ color: 'red', message: 'Die Kategorie konnte nicht gelöscht werden.' })
+            setDeleting(false)
+            return
+        }
         setCategories(prev => prev.filter(c => c.id !== deleteCategory.id));
         setDeleteCategory(null);
         setDeleting(false);
@@ -98,6 +111,7 @@ export default function CategoriesPage() {
                 <Text size="sm" style={{ opacity: 0.5 }}>
                     Organisiere deine Quellen in Kategorien für einen übersichtlichen Feed.
                 </Text>
+                {error && <Text c="red" role="alert">{error}</Text>}
 
                 {/* Category list */}
                 {loading ? (
@@ -133,6 +147,7 @@ export default function CategoriesPage() {
                                     <div className="category-card__name">{category.name}</div>
                                     <div className="category-card__count">
                                         {sourceCounts[category.id] || 0} Quellen
+                                        {' · '}{category.exclude_shorts === false ? 'Mit Shorts' : 'Ohne Shorts'}
                                     </div>
                                 </Link>
 
@@ -145,6 +160,7 @@ export default function CategoriesPage() {
                                             setEditCategory(category);
                                             setShowModal(true);
                                         }}
+                                        aria-label={`${category.name} bearbeiten`}
                                     >
                                         <Edit2 size={14} />
                                     </ActionIcon>
@@ -165,6 +181,7 @@ export default function CategoriesPage() {
 
             {/* Category Modal */}
             <CategoryModal
+                key={editCategory?.id || 'new'}
                 opened={showModal}
                 onClose={() => { setShowModal(false); setEditCategory(null); }}
                 onSaved={loadData}

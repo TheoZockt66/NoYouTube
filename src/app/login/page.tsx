@@ -26,13 +26,15 @@ export default function LoginPage() {
             const { error } = await supabase.auth.signInWithPassword({ email, password });
 
             if (error) {
-                setError('Ungültige Anmeldedaten. Bitte versuche es erneut.');
+                setError(!error.status || error.status >= 500
+                    ? 'Die Datenbank ist nicht erreichbar. Bitte prüfe, ob das Supabase Projekt aktiv und richtig eingerichtet ist.'
+                    : 'Ungültige Anmeldedaten. Bitte versuche es erneut.')
                 setLoading(false);
                 return;
             }
 
             router.push('/');
-        } catch (err) {
+        } catch {
             setError('Verbindung zum Server fehlgeschlagen. Bitte prüfe deine Internetverbindung und versuche es erneut.');
             setLoading(false);
         }

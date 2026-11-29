@@ -1,6 +1,13 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+    agentRules: false,
+    async headers() {
+        return [
+            { source: '/:path*', headers: [{ key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' }] },
+            { source: '/sw.js', headers: [{ key: 'Cache-Control', value: 'no-store, max-age=0' }, { key: 'Service-Worker-Allowed', value: '/' }] },
+        ]
+    },
     images: {
         remotePatterns: [
             {

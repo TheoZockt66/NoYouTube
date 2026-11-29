@@ -40,18 +40,18 @@ interface YouTubeVideoInfo {
 // RSS Feed Fetching (quota-free!)
 // ==========================================
 
-export async function fetchChannelRSS(channelId: string): Promise<YouTubeVideoInfo[]> {
+export async function fetchChannelRSS(channelId: string, force = false): Promise<YouTubeVideoInfo[]> {
     const url = `${YOUTUBE_RSS_BASE}?channel_id=${channelId}`;
-    const res = await fetch(url, { next: { revalidate: 300 } }); // cache 5 min
+    const res = await fetch(url, { ...(force ? { cache: 'no-store' as const } : { next: { revalidate: 300 } }), signal: AbortSignal.timeout(15000) })
     if (!res.ok) throw new Error(`RSS fetch failed for channel ${channelId}: ${res.status}`);
 
     const xml = await res.text();
     return parseAtomFeed(xml);
 }
 
-export async function fetchPlaylistRSS(playlistId: string): Promise<YouTubeVideoInfo[]> {
+export async function fetchPlaylistRSS(playlistId: string, force = false): Promise<YouTubeVideoInfo[]> {
     const url = `${YOUTUBE_RSS_BASE}?playlist_id=${playlistId}`;
-    const res = await fetch(url, { next: { revalidate: 300 } });
+    const res = await fetch(url, { ...(force ? { cache: 'no-store' as const } : { next: { revalidate: 300 } }), signal: AbortSignal.timeout(15000) })
     if (!res.ok) throw new Error(`RSS fetch failed for playlist ${playlistId}: ${res.status}`);
 
     const xml = await res.text();
@@ -139,7 +139,7 @@ export async function fetchVideoDurations(videoIds: string[]): Promise<Map<strin
         try {
             const ids = chunk.join(',');
             const url = `${YOUTUBE_API_BASE}/videos?part=contentDetails&id=${ids}&key=${YOUTUBE_API_KEY}`;
-            const res = await fetch(url);
+            const res = await fetch(url, { signal: AbortSignal.timeout(15000) })
             if (!res.ok) continue;
 
             const data = await res.json();
@@ -188,7 +188,7 @@ export async function resolveChannel(input: string): Promise<YouTubeChannelInfo 
     } else {
         // Search
         url = `${YOUTUBE_API_BASE}/search?part=snippet&type=channel&q=${encodeURIComponent(input)}&maxResults=1&key=${YOUTUBE_API_KEY}`;
-        const res = await fetch(url);
+        const res = await fetch(url, { signal: AbortSignal.timeout(15000) })
         if (!res.ok) return null;
         const data = await res.json();
         if (!data.items?.length) return null;
@@ -198,7 +198,7 @@ export async function resolveChannel(input: string): Promise<YouTubeChannelInfo 
         url = `${YOUTUBE_API_BASE}/channels?part=snippet,contentDetails&id=${channelId}&key=${YOUTUBE_API_KEY}`;
     }
 
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(15000) })
     if (!res.ok) return null;
 
     const data = await res.json();
@@ -218,7 +218,7 @@ export async function resolvePlaylist(playlistId: string): Promise<YouTubePlayli
     if (!YOUTUBE_API_KEY) return null;
 
     const url = `${YOUTUBE_API_BASE}/playlists?part=snippet,contentDetails&id=${playlistId}&key=${YOUTUBE_API_KEY}`;
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(15000) })
     if (!res.ok) return null;
 
     const data = await res.json();
@@ -245,7 +245,7 @@ export async function fetchPlaylistItems(
     let url = `${YOUTUBE_API_BASE}/playlistItems?part=snippet&playlistId=${playlistId}&maxResults=${maxResults}&key=${YOUTUBE_API_KEY}`;
     if (pageToken) url += `&pageToken=${pageToken}`;
 
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(15000) })
     if (!res.ok) throw new Error(`API fetch failed: ${res.status}`);
 
     const data = await res.json();
@@ -277,10 +277,10 @@ export async function fetchPlaylistItems(
  * Fetch ALL videos from a playlist by paginating through all pages.
  * Falls back to RSS (max 15) if no API key or if API key is invalid/exhausted.
  */
-export async function fetchAllPlaylistItems(playlistId: string): Promise<YouTubeVideoInfo[]> {
+export async function fetchAllPlaylistItems(playlistId: string, force = false): Promise<YouTubeVideoInfo[]> {
     if (!YOUTUBE_API_KEY || YOUTUBE_API_KEY.trim() === '') {
         // Fallback to RSS (max 15 items)
-        return fetchPlaylistRSS(playlistId);
+        return fetchPlaylistRSS(playlistId, force)
     }
 
     try {
@@ -297,6 +297,6 @@ export async function fetchAllPlaylistItems(playlistId: string): Promise<YouTube
     } catch (error) {
         console.warn('YouTube API fetch failed (invalid key or quota exceeded). Falling back to RSS feed.', error);
         // Fallback to RSS if the API request fails
-        return fetchPlaylistRSS(playlistId);
+        return fetchPlaylistRSS(playlistId, force)
     }
 }

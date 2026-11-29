@@ -10,6 +10,7 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey);
 // ============================================
 
 export interface Category {
+    exclude_shorts: boolean
     id: string;
     user_id: string;
     name: string;
@@ -23,6 +24,7 @@ export interface Category {
 export type SourceType = 'channel' | 'playlist';
 
 export interface Source {
+    exclude_shorts: boolean | null
     id: string;
     user_id: string;
     type: SourceType;
@@ -69,6 +71,7 @@ export interface VideoItem {
     view_count: number | null;
     url: string;
     watched: boolean;
+    watched_at: string | null
     bookmarked: boolean;
     hidden: boolean;
     created_at: string;
@@ -87,6 +90,19 @@ export interface VideoSummary {
     input_type: string;
     created_at: string;
     updated_at: string;
+}
+
+export interface VideoNote {
+    id: string
+    user_id: string
+    video_item_id: string | null
+    video_id: string
+    video_title: string
+    channel_title: string | null
+    thumbnail_url: string | null
+    note: string
+    created_at: string
+    updated_at: string
 }
 
 export interface SyncLog {

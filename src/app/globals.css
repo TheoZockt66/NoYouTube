@@ -36,6 +36,7 @@
 }
 
 body {
+    --mantine-color-dimmed: var(--text-muted);
     background: var(--app-bg);
     color: var(--app-fg);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -217,7 +218,69 @@ body {
 }
 
 .video-card--watched {
+    border-color: var(--info);
+}
+
+.video-card--watched .video-card__thumbnail {
     opacity: 0.6;
+}
+
+.video-card__watched-status {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.pull-refresh-indicator {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    overflow: hidden;
+    color: var(--text-muted);
+    font-size: 13px;
+}
+
+.video-notes-list {
+    display: grid;
+    gap: 12px;
+}
+
+.video-note-entry,
+.note-card {
+    padding: 16px;
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    background: var(--card-bg);
+}
+
+.note-card {
+    display: grid;
+    gap: 14px;
+}
+
+.note-card__video {
+    padding: 0;
+    border: 0;
+    color: var(--app-fg);
+    background: none;
+    text-align: left;
+    cursor: pointer;
+    width: 100%;
+}
+
+.note-content {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    line-height: 1.6;
+}
+
+.note-card__video:focus-visible {
+    outline: 2px solid var(--info);
+    outline-offset: 4px;
 }
 
 .video-card__thumbnail {
@@ -1132,6 +1195,71 @@ body {
     .video-grid {
         grid-template-columns: repeat(3, 1fr);
     }
+}
+
+.player-shell--compact {
+    position: fixed;
+    right: 16px;
+    bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+    width: min(360px, calc(100vw - 32px));
+    z-index: 190;
+}
+
+.persistent-player {
+    max-height: calc(100dvh - 32px);
+    overflow-y: auto;
+}
+
+.persistent-player--compact .video-modal__title {
+    font-size: 12px;
+}
+
+.persistent-player .video-modal__player {
+    min-height: 200px;
+    background: #000;
+}
+
+.player-message {
+    padding: 12px 16px;
+    font-size: 12px;
+    color: var(--text-muted);
+    line-height: 1.5;
+}
+
+.usage-block {
+    position: fixed;
+    inset: 0;
+    z-index: 4000;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    text-align: center;
+    gap: 16px;
+    background: var(--app-bg);
+    color: var(--app-fg);
+}
+
+.usage-block h1 {
+    font-size: clamp(24px, 5vw, 36px);
+}
+
+.usage-block p {
+    max-width: 440px;
+    color: var(--text-muted);
+}
+
+.usage-settings-link {
+    color: var(--app-fg);
+    text-underline-offset: 4px;
+}
+
+.video-card__action:focus-visible,
+.video-modal__action:focus-visible,
+.video-modal__close:focus-visible {
+    outline: 2px solid var(--info);
+    outline-offset: 2px;
 }
 
 /* ============================================

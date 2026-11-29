@@ -2,7 +2,9 @@
 'use client';
 
 import { useState } from 'react';
-import { TextInput, Button, Stack, Text, Modal, ColorSwatch, Group } from '@mantine/core';
+import { TextInput, Button, Stack, Text, Modal, ColorSwatch, Group, Switch } from '@mantine/core'
+import { notifications } from '@mantine/notifications'
+import { shortsDetectionDescription } from '@/lib/shorts'
 import { supabase, Category } from '@/lib/supabase';
 import { useAuth } from '@/components/AuthProvider';
 import { CATEGORY_COLORS } from '@/lib/youtube-utils';
@@ -15,7 +17,8 @@ interface CategoryModalProps {
 }
 
 export function CategoryModal({ opened, onClose, onSaved, category }: CategoryModalProps) {
-    const { user } = useAuth();
+    const { user, session } = useAuth()
+    const [excludeShorts, setExcludeShorts] = useState(category?.exclude_shorts ?? true)
     const [name, setName] = useState(category?.name || '');
     const [color, setColor] = useState(category?.color || CATEGORY_COLORS[0]);
     const [loading, setLoading] = useState(false);
@@ -32,7 +35,7 @@ export function CategoryModal({ opened, onClose, onSaved, category }: CategoryMo
             if (isEdit && category) {
                 const { error: err } = await supabase
                     .from('categories')
-                    .update({ name: name.trim(), color, updated_at: new Date().toISOString() })
+                    .update({ name: name.trim(), color, exclude_shorts: excludeShorts, updated_at: new Date().toISOString() })
                     .eq('id', category.id);
                 if (err) throw err;
             } else {
@@ -42,13 +45,25 @@ export function CategoryModal({ opened, onClose, onSaved, category }: CategoryMo
                         user_id: user.id,
                         name: name.trim(),
                         color,
+                        exclude_shorts: excludeShorts,
                     });
                 if (err) throw err;
             }
 
             onSaved();
+            if (isEdit && session) {
+                void fetch('/api/sync', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+                    body: JSON.stringify({}),
+                }).then(async response => {
+                    const data = await response.json()
+                    if (!response.ok || data.error) throw new Error()
+                }).catch(() => notifications.show({ color: 'orange', message: 'Die Kategorie wurde gespeichert. Bitte aktualisiere den Feed erneut.' }))
+            }
             setName('');
             setColor(CATEGORY_COLORS[0]);
+            setExcludeShorts(true)
             onClose();
         } catch (err: any) {
             setError(err.message || 'Fehler beim Speichern');
@@ -69,6 +84,8 @@ export function CategoryModal({ opened, onClose, onSaved, category }: CategoryMo
             }}
         >
             <Stack gap="md">
+                <Switch label="Shorts ausblenden" description={shortsDetectionDescription}
+                    checked={excludeShorts} onChange={event => setExcludeShorts(event.currentTarget.checked)} />
                 <TextInput
                     label="Name"
                     placeholder="z.B. Tech, News, Sport..."

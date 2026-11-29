@@ -3,12 +3,13 @@
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/components/AuthProvider';
 import { NavBar } from '@/components/NavBar';
-import { Home, FolderOpen, Rss, Settings } from 'lucide-react';
+import { Home, FolderOpen, Rss, Settings, StickyNote } from 'lucide-react'
 
 const navItems = [
     { name: 'Feed', url: '/', icon: Home },
-    { name: 'Quellen', url: '/sources', icon: Rss },
+    { name: 'Abos', url: '/sources', icon: Rss },
     { name: 'Kategorien', url: '/categories', icon: FolderOpen },
+    { name: 'Notizen', url: '/notes', icon: StickyNote },
     { name: 'Einstellungen', url: '/settings', icon: Settings },
 ];
 

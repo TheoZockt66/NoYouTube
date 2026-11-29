@@ -1,144 +1,105 @@
-'use client';
+'use client'
 
-import { useState, useEffect, useCallback } from 'react';
-import { X, Minimize2, Maximize2, Save, StickyNote } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { useState, useEffect, useRef } from 'react'
+import { FocusTrap } from '@mantine/core'
+import { X, Minimize2, Maximize2, StickyNote, ExternalLink } from 'lucide-react'
+import type { VideoItem } from '@/lib/supabase'
+import { loadYouTubePlayer, type YouTubePlayer } from '@/lib/youtube-player'
+import { VideoNotesPanel } from './VideoNotesPanel'
 
 interface VideoPlayerModalProps {
-    videoId: string;
-    videoItemId: string;
-    title: string;
-    userId: string;
-    onClose: () => void;
+    video: VideoItem
+    onClose: () => void
+    onEnded: (videoId: string) => void
 }
 
-export function VideoPlayerModal({ videoId, videoItemId, title, userId, onClose }: VideoPlayerModalProps) {
-    const [minimized, setMinimized] = useState(false);
-    const [note, setNote] = useState('');
-    const [savedNote, setSavedNote] = useState('');
-    const [showNotes, setShowNotes] = useState(false);
-    const [saving, setSaving] = useState(false);
+export function VideoPlayerModal({ video, onClose, onEnded }: VideoPlayerModalProps) {
+    const { video_id: videoId, title } = video
+    const [minimized, setMinimized] = useState(false)
+    const [showNotes, setShowNotes] = useState(false)
+    const [error, setError] = useState('')
+    const [autoplayBlocked, setAutoplayBlocked] = useState(false)
+    const container = useRef<HTMLDivElement>(null)
+    const player = useRef<YouTubePlayer | null>(null)
+    const youtubeUrl = `https://www.youtube.com/watch?v=${videoId}`
 
-    // Load existing note
     useEffect(() => {
-        if (!videoItemId || !userId) return;
-        supabase
-            .from('video_notes')
-            .select('note')
-            .eq('video_item_id', videoItemId)
-            .eq('user_id', userId)
-            .maybeSingle()
-            .then(({ data }) => {
-                if (data?.note) {
-                    setNote(data.note);
-                    setSavedNote(data.note);
-                }
-            });
-    }, [videoItemId, userId]);
-
-    const handleSaveNote = useCallback(async () => {
-        if (!videoItemId || !userId) return;
-        setSaving(true);
-        await supabase
-            .from('video_notes')
-            .upsert({
-                video_item_id: videoItemId,
-                user_id: userId,
-                note: note.trim(),
-                updated_at: new Date().toISOString(),
-            }, { onConflict: 'video_item_id,user_id' });
-        setSavedNote(note.trim());
-        setSaving(false);
-    }, [videoItemId, userId, note]);
-
-    const hasUnsaved = note.trim() !== savedNote;
-
-    if (minimized) {
-        return (
-            <div className="pip-player">
-                <div className="pip-player__video">
-                    <iframe
-                        src={`https://www.youtube.com/embed/${videoId}?autoplay=1&rel=0`}
-                        title={title}
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                        allowFullScreen
-                    />
-                </div>
-                <div className="pip-player__controls">
-                    <span className="pip-player__title">{title}</span>
-                    <div className="pip-player__buttons">
-                        <button onClick={() => setMinimized(false)} title="Maximieren">
-                            <Maximize2 size={14} />
-                        </button>
-                        <button onClick={onClose} title="Schließen">
-                            <X size={14} />
-                        </button>
-                    </div>
-                </div>
-            </div>
-        );
-    }
+        let cancelled = false
+        const host = container.current
+        loadYouTubePlayer().then(api => {
+            if (cancelled || !host) return
+            const mount = document.createElement('div')
+            host.replaceChildren(mount)
+            player.current = new api.Player(mount, {
+                videoId,
+                width: '100%',
+                height: '100%',
+                playerVars: { autoplay: 1, playsinline: 1, rel: 0, origin: window.location.origin },
+                events: {
+                    onReady: event => {
+                        if (cancelled) return
+                        event.target.playVideo()
+                    },
+                    onStateChange: event => {
+                        if (!cancelled && event.data === 0) onEnded(videoId)
+                        if (!cancelled && event.data === 1) setAutoplayBlocked(false)
+                    },
+                    onError: event => {
+                        if (cancelled) return
+                        setError([101, 150].includes(event.data)
+                            ? 'Dieses Video darf nur direkt auf YouTube abgespielt werden.'
+                            : event.data === 100 ? 'Dieses Video ist nicht mehr verfügbar.'
+                            : 'YouTube konnte dieses Video nicht abspielen. Öffne es direkt auf YouTube.')
+                    },
+                    onAutoplayBlocked: () => { if (!cancelled) setAutoplayBlocked(true) },
+                },
+            })
+        }).catch(() => {
+            if (!cancelled) setError('Der Player ist nicht erreichbar. Prüfe deine Verbindung oder öffne das Video auf YouTube.')
+        })
+        return () => {
+            cancelled = true
+            player.current?.destroy()
+            player.current = null
+            host?.replaceChildren()
+        }
+    }, [videoId, onEnded])
 
     return (
-        <div className="video-modal-overlay" onClick={onClose}>
-            <div className="video-modal" onClick={(e) => e.stopPropagation()}>
-                <div className="video-modal__header">
-                    <h3 className="video-modal__title">{title}</h3>
-                    <div className="video-modal__header-actions">
-                        <button
-                            className={`video-modal__action ${showNotes ? 'video-modal__action--active' : ''}`}
-                            onClick={() => setShowNotes(!showNotes)}
-                            title="Notizen"
-                        >
-                            <StickyNote size={16} />
-                        </button>
-                        <button
-                            className="video-modal__action"
-                            onClick={() => setMinimized(true)}
-                            title="Minimieren (Bild-in-Bild)"
-                        >
-                            <Minimize2 size={16} />
-                        </button>
-                        <button className="video-modal__close" onClick={onClose}>
-                            <X size={20} />
-                        </button>
-                    </div>
-                </div>
-                <div className="video-modal__player">
-                    <iframe
-                        src={`https://www.youtube.com/embed/${videoId}?autoplay=1&rel=0`}
-                        title={title}
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                        allowFullScreen
-                    />
-                </div>
-
-                {/* Notes section */}
-                {showNotes && (
-                    <div className="video-modal__notes">
-                        <textarea
-                            className="video-modal__notes-input"
-                            placeholder="Notizen zu diesem Video..."
-                            value={note}
-                            onChange={(e) => setNote(e.target.value)}
-                            rows={3}
-                        />
-                        <div className="video-modal__notes-actions">
-                            <span className="video-modal__notes-status">
-                                {saving ? 'Speichert...' : hasUnsaved ? 'Ungespeichert' : savedNote ? 'Gespeichert ✓' : ''}
-                            </span>
-                            <button
-                                className="video-modal__notes-save"
-                                onClick={handleSaveNote}
-                                disabled={saving || !hasUnsaved}
-                            >
-                                <Save size={14} />
-                                Speichern
+        <div className={minimized ? 'player-shell player-shell--compact' : 'video-modal-overlay'}
+            onClick={minimized ? undefined : onClose}>
+            <FocusTrap active={!minimized}>
+                <section className={`video-modal persistent-player ${minimized ? 'persistent-player--compact' : ''}`}
+                    role={minimized ? 'region' : 'dialog'} aria-modal={minimized ? undefined : true}
+                    aria-label={title} onClick={event => event.stopPropagation()} onKeyDown={event => {
+                        if (event.key === 'Escape') onClose()
+                    }}>
+                    <div className="video-modal__header">
+                        <h3 className="video-modal__title">{title}</h3>
+                        <div className="video-modal__header-actions">
+                            {!minimized && <button className="video-modal__action" onClick={() => setShowNotes(!showNotes)}
+                                aria-label="Notizen" aria-pressed={showNotes}><StickyNote size={16} /></button>}
+                            <a className="video-modal__action" href={youtubeUrl} target="_blank" rel="noopener"
+                                aria-label="Auf YouTube öffnen" title="Auf YouTube öffnen"><ExternalLink size={16} /></a>
+                            <button className="video-modal__action" onClick={() => setMinimized(!minimized)}
+                                aria-label={minimized ? 'Player vergrößern' : 'Player minimieren'}>
+                                {minimized ? <Maximize2 size={16} /> : <Minimize2 size={16} />}
                             </button>
+                            <button className="video-modal__close" onClick={onClose} aria-label="Player schließen"><X size={20} /></button>
                         </div>
                     </div>
-                )}
-            </div>
+                    <div className="video-modal__player" ref={container} />
+                    {error && <p className="player-message" role="alert">{error}</p>}
+                    {autoplayBlocked && <p className="player-message" role="status">Tippe im Player auf Wiedergabe.</p>}
+                    {!minimized && <p className="player-message">
+                        Für die Wiedergabe bei gesperrtem Bildschirm öffne das Video auf YouTube.
+                        Dort hängt die Verfügbarkeit von deinem Konto und Gerät ab.
+                    </p>}
+                    <div className="video-modal__notes" hidden={minimized || !showNotes}>
+                        <VideoNotesPanel video={video} onOpenAll={() => setMinimized(true)} />
+                    </div>
+                </section>
+            </FocusTrap>
         </div>
-    );
+    )
 }

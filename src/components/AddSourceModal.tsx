@@ -2,7 +2,9 @@
 'use client';
 
 import { useState } from 'react';
-import { TextInput, Button, Stack, Group, Text, Badge, MultiSelect, Modal } from '@mantine/core';
+import { TextInput, Button, Stack, Group, Text, Badge, MultiSelect, Modal, Select } from '@mantine/core'
+import { notifications } from '@mantine/notifications'
+import { shortsDetectionDescription } from '@/lib/shorts'
 import { Plus, Rss, Tv } from 'lucide-react';
 import { supabase, Category } from '@/lib/supabase';
 import { useAuth } from '@/components/AuthProvider';
@@ -16,13 +18,14 @@ interface AddSourceModalProps {
 }
 
 export function AddSourceModal({ opened, onClose, categories, onSourceAdded }: AddSourceModalProps) {
-    const { user } = useAuth();
+    const { user, session } = useAuth()
+    const [shortsSetting, setShortsSetting] = useState<string | null>('inherit')
     const [sourceType, setSourceType] = useState<'channel' | 'playlist'>('channel');
     const [input, setInput] = useState('');
     const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
-    const [resolvedInfo, setResolvedInfo] = useState<{ title: string; externalId: string; uploadsPlaylistId?: string } | null>(null);
+    const [resolvedInfo, setResolvedInfo] = useState<{ title: string, externalId: string, uploadsPlaylistId?: string, thumbnailUrl?: string, description?: string } | null>(null)
 
     const handleResolve = async () => {
         setError('');
@@ -32,7 +35,7 @@ export function AddSourceModal({ opened, onClose, categories, onSourceAdded }: A
         try {
             const res = await fetch('/api/sources/resolve', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token}` },
                 body: JSON.stringify({ type: sourceType, input }),
             });
 
@@ -65,6 +68,9 @@ export function AddSourceModal({ opened, onClose, categories, onSourceAdded }: A
                     external_id: resolvedInfo.externalId,
                     title: resolvedInfo.title,
                     uploads_playlist_id: resolvedInfo.uploadsPlaylistId || null,
+                    thumbnail_url: resolvedInfo.thumbnailUrl || null,
+                    description: resolvedInfo.description || null,
+                    exclude_shorts: shortsSetting === 'inherit' ? null : shortsSetting === 'exclude',
                     active: true,
                 })
                 .select()
@@ -84,15 +90,20 @@ export function AddSourceModal({ opened, onClose, categories, onSourceAdded }: A
                     category_id: catId,
                 }));
 
-                await supabase.from('source_categories').insert(assignments);
+                const { error: assignmentError } = await supabase.from('source_categories').insert(assignments)
+                if (assignmentError) {
+                    await supabase.from('sources').delete().eq('id', source.id)
+                    throw assignmentError
+                }
             }
 
             // Trigger initial sync
-            fetch('/api/sync', {
+            const syncResponse = await fetch('/api/sync', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token}` },
                 body: JSON.stringify({ sourceId: source.id }),
-            }).catch(() => { }); // fire-and-forget
+            }).catch(() => null)
+            if (!syncResponse?.ok) notifications.show({ color: 'orange', message: 'Der Kanal wurde gespeichert. Die Videos konnten noch nicht geladen werden. Bitte aktualisiere den Feed.' })
 
             onSourceAdded();
             handleReset();
@@ -108,6 +119,7 @@ export function AddSourceModal({ opened, onClose, categories, onSourceAdded }: A
         setInput('');
         setSourceType('channel');
         setSelectedCategories([]);
+        setShortsSetting('inherit')
         setResolvedInfo(null);
         setError('');
     };
@@ -163,7 +175,8 @@ export function AddSourceModal({ opened, onClose, categories, onSourceAdded }: A
                             : 'https://www.youtube.com/playlist?list=PL... oder PL...'
                     }
                     value={input}
-                    onChange={(e) => setInput(e.currentTarget.value)}
+                    onChange={(e) => { setInput(e.currentTarget.value)
+                        setResolvedInfo(null) }}
                     styles={{
                         input: { backgroundColor: '#111', border: '1px solid rgba(255,255,255,0.1)', color: '#fff' },
                         label: { color: 'rgba(255,255,255,0.7)' },
@@ -203,6 +216,10 @@ export function AddSourceModal({ opened, onClose, categories, onSourceAdded }: A
                                 dropdown: { backgroundColor: '#1a1a1a', border: '1px solid rgba(255,255,255,0.1)' },
                             }}
                         />
+
+                        <Select label="Shorts" description={`Eine eigene Vorgabe hat Vorrang vor der Kategorie. ${shortsDetectionDescription}`}
+                            value={shortsSetting} onChange={setShortsSetting} allowDeselect={false}
+                            data={[{ value: 'inherit', label: 'Kategorie übernehmen' }, { value: 'exclude', label: 'Shorts ausblenden' }, { value: 'include', label: 'Shorts anzeigen' }]} />
 
                         <Button
                             onClick={handleAdd}

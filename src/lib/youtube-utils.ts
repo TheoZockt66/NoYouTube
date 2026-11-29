@@ -17,6 +17,7 @@ export function parseChannelInput(input: string): { type: 'channelId' | 'handle'
 
     try {
         const url = new URL(trimmed);
+        if (!['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(url.hostname) || !['https:', 'http:'].includes(url.protocol)) return null
         const path = url.pathname;
 
         // /channel/UC...
@@ -44,7 +45,7 @@ export function parseChannelInput(input: string): { type: 'channelId' | 'handle'
         }
     } catch {
         // Not a URL, check if it's a handle
-        if (trimmed.startsWith('@')) {
+        if (/^@[\p{L}\p{N}_.-]+$/u.test(trimmed)) {
             return { type: 'handle', value: trimmed.slice(1) };
         }
     }
@@ -67,8 +68,9 @@ export function parsePlaylistInput(input: string): string | null {
 
     try {
         const url = new URL(trimmed);
+        if (!['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be'].includes(url.hostname) || !['https:', 'http:'].includes(url.protocol)) return null
         const listParam = url.searchParams.get('list');
-        if (listParam) {
+        if (listParam && /^[\w-]+$/.test(listParam)) {
             return listParam;
         }
     } catch {

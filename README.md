@@ -1,56 +1,114 @@
 # NoYoutube
 
-Personalisierter YouTube-Feed ohne Ablenkung. Baue deinen eigenen "Neueste Videos"-Feed aus YouTube-Kanälen und Playlists, organisiert in Kategorien.
+Deine abonnierten YouTube Kanäle in einem persönlichen Feed, sortiert nach Kategorien.
 
-## Features
+## Funktionen
 
-- **Quellen hinzufügen**: YouTube-Kanäle und Playlists via URL oder ID
-- **Kategorien**: Quellen in Kategorien organisieren (Tech, News, Sport, etc.)
-- **Deduplizierter Feed**: Videos erscheinen nur einmal, auch wenn sie über mehrere Quellen kommen
-- **Filter**: Alle / Nur Kanäle / Nur Playlists Tabs
-- **Video-Player**: YouTube Embed direkt in der App
-- **Gesehen/Gemerkt/Ausblenden**: Videos verwalten
-- **Effiziente Synchronisierung**: RSS/Atom Feeds (quota-frei) + YouTube Data API v3 als Fallback
-- **Dark Mode**: Trade Republic-inspiriertes Design
+1. Kanäle und Playlists abonnieren und mehreren Kategorien zuordnen.
+2. Den Feed nach Kategorie, Quellentyp und Suchbegriff filtern. Die Suche umfasst Titel und Kanalnamen der bereits importierten Videos deiner Abos.
+3. Videos in „Später ansehen“ speichern. Die Liste kann zusammen mit Kategorien und Suche verwendet werden.
+4. Videos direkt abspielen, den Player ohne Neustart minimieren und während der Wiedergabe zwischen Seiten wechseln.
+5. Jedes Video direkt auf YouTube öffnen. Videos werden am Ende automatisch oder per Schaltfläche als gesehen markiert, jeweils mit Datum und Uhrzeit.
+6. Ein tägliches Zeitlimit setzen. Bei Erreichen endet die Wiedergabe und die Anwendung pausiert. Die Einstellungen bleiben erreichbar.
+7. Benachrichtigungen für ausgewählte Kategorien auf dem jeweiligen Gerät aktivieren.
+8. Shorts standardmäßig ausschließen und diese Vorgabe pro Kategorie oder Kanal ändern.
+9. Neue Videos durch Herunterziehen am Anfang des Feeds oder über „Aktualisieren“ frisch von YouTube einlesen.
+10. Innerhalb einer Kategorie zwischen „Neueste“ und zufälligen „Vorschlägen“ wechseln. „Neue Vorschläge“ mischt die Auswahl erneut.
+11. Mehrere Notizen pro Video anlegen und bearbeiten, sowohl direkt an der Videokarte als auch im Player.
+12. Auf der Seite „Notizen“ alle eigenen Notizen mit verknüpftem Video durchsuchen und die Videos direkt in der App abspielen.
 
-## Tech Stack
+## Reaktivierung
 
-- **Next.js 16** (App Router)
-- **Supabase** (Auth + PostgreSQL)
-- **Mantine UI v8** (Component Library)
-- **Framer Motion** (Animationen)
-- **Lucide React** (Icons)
-- **Vercel** (Deployment)
+Das bisher konfigurierte Supabase Projekt ist wieder erreichbar. Die Datenbank benötigt die vorbereiteten Erweiterungen. Der verbundenen Supabase Verwaltung fehlt aktuell der Administrationszugriff auf dieses Projekt. Die ursprünglichen Zugangsdaten in `.env.local` wurden nicht verändert.
 
-## Setup
+1. Node.js ab Version 22 verwenden und `npm ci` ausführen.
+2. Eine vorhandene, gültige `.env.local` beibehalten. Falls sie fehlt, `.env.local.example` nach `.env.local` kopieren und gültige Werte eintragen.
+3. Bei einer neuen Datenbank zuerst `supabase-schema.sql` im Supabase SQL Editor ausführen.
+4. Danach `supabase-upgrade.sql` im SQL Editor des zugehörigen Projekts ausführen. Bei einer bestehenden Datenbank nur dieses Skript ausführen. Es enthält alle Erweiterungen aus `supabase/migrations/` in zeitlicher Reihenfolge. Mit `npm run db:prepare` wird es nach Änderungen an den Migrationen neu erstellt.
+5. Im Supabase Dashboard die Anmeldemethode per E Mail und die erlaubten Adressen für die Anwendung konfigurieren.
+6. Mit `npm run dev` starten, anmelden, Kategorien anlegen und Kanäle abonnieren.
 
-1. **Supabase Projekt erstellen** auf [supabase.com](https://supabase.com)
-2. **SQL Schema ausführen**: Kopiere `supabase-schema.sql` in den Supabase SQL Editor
-3. **Environment Variables setzen**:
-   ```bash
-   cp .env.local.example .env.local
-   # Trage deine Supabase-Daten ein
-   ```
-4. **Dependencies installieren & starten**:
-   ```bash
-   npm install
-   npm run dev
-   ```
+Die Erweiterung ergänzt Spalten und eine Tabelle. Sie setzt die Datenbank nicht zurück. Bereits gespeicherte Zustände wie „Später ansehen“ werden zwischen mehreren Kopien desselben Videos vereinheitlicht. Bestehende Notizen bleiben erhalten und werden mit der YouTube Video ID verknüpft.
 
-## Environment Variables
+Der öffentliche Supabase Schlüssel darf im Browser verwendet werden. Der Schlüssel mit der Rolle `service_role` bleibt ausschließlich auf dem Server und wird für die automatische Aktualisierung benötigt.
 
-| Variable | Beschreibung | Erforderlich |
-|---|---|---|
-| `NEXT_PUBLIC_SUPABASE_URL` | Supabase Project URL | Ja |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase Anon Key | Ja |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase Service Role Key (für Sync) | Ja |
-| `YOUTUBE_API_KEY` | YouTube Data API v3 Key | Optional |
+## Shorts
 
-## Datenmodell
+Neue Kategorien blenden Shorts standardmäßig aus. Ein Kanal übernimmt die Vorgabe seiner Kategorien, solange dort keine eigene Auswahl getroffen wurde. Eine ausdrückliche Vorgabe am Kanal hat Vorrang.
 
-- **categories**: Nutzerdefinierte Kategorien
-- **sources**: YouTube-Kanäle und Playlists
-- **source_categories**: n:m Zuordnung
-- **video_items**: Alle Videos mit Deduplizierung
-- **video_summaries**: KI-Zusammenfassungen (kommt später)
-- **sync_logs**: Sync-Protokoll
+Bei einem Kanal in mehreren Kategorien berücksichtigt ein gefilterter Feed die ausgewählte Kategorie. Im gesamten Feed bleibt ein Video sichtbar, wenn mindestens eine zugeordnete Kategorie Shorts erlaubt. Ohne Kategorie gilt die Voreinstellung, Shorts auszuschließen.
+
+Der Filter wirkt beim Import, im Feed, in der Suche und bei Benachrichtigungen. Nach einer Änderung versucht die Anwendung erneut zu synchronisieren. Bereits gespeicherte Videos werden im Feed sofort nach der aktuellen Vorgabe gefiltert.
+
+Die Erkennung ist eine Näherung. YouTube liefert für fremde Videos kein verlässliches öffentliches Shorts Kennzeichen. NoYoutube nutzt `#short`, `#shorts` und bekannte Videolängen bis einschließlich drei Minuten. Dadurch können auch normale kurze Videos ausgeblendet werden. Ohne gültigen YouTube API Schlüssel fehlen meist die Videolängen, dann greift nur die Kennzeichnung. Das ursprüngliche Projekt verwendete bereits einen Filter anhand der Videolänge.
+
+## Aktualisierung und Suche
+
+Während der sichtbaren Nutzung prüft die Anwendung beim Öffnen, bei der Rückkehr in die App und danach alle 15 Minuten, ob die Abos aktualisiert werden sollten. Das gilt auch beim Besuch der Notizenseite. „Aktualisieren“ und Herunterziehen am Anfang des Feeds starten sofort eine neue Anfrage und umgehen den RSS Zwischenspeicher. Gleichzeitige Anfragen werden zusammengefasst.
+
+Die gewählten Kategorien, Suchbegriffe und Filter bleiben beim Aktualisieren erhalten. „Neueste“ sortiert nach Veröffentlichungsdatum. „Vorschläge“ mischt ausschließlich die bereits eingelesenen, passenden Videos. Die Reihenfolge bleibt beim Nachladen weiterer Seiten stabil. „Neue Vorschläge“ startet eine neue Mischung. Dabei gelten die Kategorieauswahl und der Shorts Filter weiter.
+
+Automatische Aktualisierung bei vollständig geschlossener Anwendung benötigt weiterhin den unter „Benachrichtigungen bei geschlossener Anwendung“ beschriebenen Scheduler. Ein Browser kann die geplante Arbeit bei geschlossener App nicht zuverlässig übernehmen.
+
+Der Feed entfernt Duplikate vor der Seiteneinteilung. Zustände werden für alle Kopien desselben Videos im jeweiligen Konto gespeichert. Die Suche berücksichtigt alle bereits importierten passenden Videos, auch auf späteren Seiten.
+
+Kanäle verwenden den RSS Feed, der gewöhnlich nur die letzten 15 Einträge enthält. Nach einer längeren Pause kann damit kein vollständiges Archiv wiederhergestellt werden. Playlists können mit einem gültigen YouTube API Schlüssel vollständig eingelesen werden. Eine Suche im gesamten historischen Kanalarchiv ist nicht implementiert.
+
+Für eine korrekte Seiteneinteilung werden die passenden Einträge in Datenbankblöcken eingelesen und anschließend dedupliziert. Für sehr große Archive sollte dieser Schritt später in eine Datenbankabfrage mit serverseitiger Deduplizierung verlegt werden.
+
+## Gesehen und Notizen
+
+Manuell markierte und am Videoende automatisch erkannte Wiedergaben speichern Datum und Uhrzeit in `watched_at`. Die Markierung samt Zeitpunkt erscheint auf der Videokarte. Beim Zurücksetzen auf ungesehen wird der Zeitpunkt entfernt. Historische Markierungen ohne gespeicherten Zeitpunkt erhalten kein erfundenes Datum.
+
+Über das Notizsymbol an der Videokarte oder im Player können mehrere Notizen zu einem Video angelegt, gelesen und bearbeitet werden. Alle Kopien desselben Videos teilen die Zuordnung über die YouTube Video ID. „Alle Notizen“ führt zur eigenen Notizenseite. Dort können Notiztexte, Videotitel und Kanalnamen durchsucht und die verknüpften Videos in der App abgespielt werden.
+
+Die Datenbankerweiterung ergänzt den Videotitel und die Video ID als Momentaufnahme an vorhandenen Notizen. Beim Entfernen eines Abos bleiben diese Notizen mit dem verlinkten Video erhalten.
+
+## Player auf dem Handy
+
+Der Player verwendet die offizielle YouTube Einbettung. Er bleibt beim Minimieren erhalten und unterstützt die Wiedergabe innerhalb der Seite. Verhindert ein Browser den automatischen Start, kann die Wiedergabe im Player manuell gestartet werden.
+
+Eine verlässliche Wiedergabe bei gesperrtem Bildschirm wird innerhalb dieser Anwendung nicht angeboten. YouTube untersagt Hintergrundplayer in seinen [Entwicklervorgaben](https://developers.google.com/youtube/terms/developer-policies). Über „Auf YouTube öffnen“ kann das Video an YouTube übergeben werden. Ob die Wiedergabe dort bei gesperrtem Bildschirm verfügbar ist, hängt vom Gerät, Konto und Angebot von YouTube ab.
+
+## Zeitlimit
+
+Das Limit und die verbrauchte Zeit werden pro Konto in diesem Browser gespeichert. Gezählt wird sichtbare Nutzung außerhalb der Einstellungen. Unsichtbare Tabs und längere Ruhezeiten zählen nicht. Mehrere sichtbare Tabs teilen denselben Zähler. Um lokale Mitternacht beginnt ein neuer Tag.
+
+Das ist eine selbst verwaltete Nutzungspause. Die Einstellungen erlauben das Ändern oder Entfernen des Limits. Andere Geräte und Browser haben eigene Zähler. Das Löschen der Websitedaten setzt den lokalen Zähler zurück.
+
+## Benachrichtigungen bei geschlossener Anwendung
+
+Die Zustellung benötigt eine erreichbare Datenbank, HTTPS, die unten genannten Schlüssel und eine regelmäßige Ausführung auf dem Server.
+
+1. `npm run push:keys` einmal ausführen und die ausgegebenen Werte in den Umgebungsvariablen der Installation hinterlegen.
+2. `VAPID_SUBJECT` auf die tatsächliche HTTPS Adresse der Anwendung oder eine gültige Kontaktadresse mit `mailto:` setzen.
+3. `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `CRON_SECRET` und `SUPABASE_SERVICE_ROLE_KEY` auf dem Server einrichten. Nach einer Änderung öffentlicher Variablen die Anwendung neu bauen.
+4. Einen Scheduler einrichten, der beispielsweise alle 15 Minuten `GET /api/cron/sync` auf der eigenen Installation aufruft. Er muss den Header `Authorization: Bearer <CRON_SECRET>` mitsenden. Der Scheduler wird durch dieses Repository nicht automatisch eingerichtet.
+5. In den Einstellungen die gewünschten Kategorien auswählen und Benachrichtigungen aktivieren.
+
+Gesendet werden neue Veröffentlichungen nach dem Aktivieren der Benachrichtigungen, sobald sie bei einer Aktualisierung gefunden werden. Der erste Import alter Videos erzeugt dadurch keine rückwirkenden Meldungen. Ausgelaufene Geräteabonnements werden entfernt. Bei einer fehlgeschlagenen Zustellung bleibt der Zeitstempel für den nächsten Versuch erhalten.
+
+Auf dem iPhone muss NoYoutube für Web Push zuerst über Safari zum Homebildschirm hinzugefügt und von dort geöffnet werden. Weitere Voraussetzungen beschreibt die [Next.js Dokumentation](https://nextjs.org/docs/app/guides/progressive-web-apps). Beim Abmelden werden Benachrichtigungen für dieses Gerät beendet.
+
+## Umgebungsvariablen
+
+| Variable | Zweck |
+| :--- | :--- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Adresse der erreichbaren Supabase Datenbank |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Öffentlicher Schlüssel |
+| `SUPABASE_SERVICE_ROLE_KEY` | Privilegierter Schlüssel für die geplante Aktualisierung |
+| `YOUTUBE_API_KEY` | Kanaladressen auflösen, Videolängen laden und Playlists vollständig lesen |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Öffentlicher Schlüssel für Benachrichtigungen |
+| `VAPID_PRIVATE_KEY` | Privater Schlüssel für Benachrichtigungen |
+| `VAPID_SUBJECT` | Kontaktadresse für den Versand |
+| `CRON_SECRET` | Gemeinsames Geheimnis für den Scheduler |
+| `GEMINI_API_KEY` | Optional für die vorhandenen Zusammenfassungen |
+| `GEMINI_MODEL` | Optional zur Auswahl des Modells |
+
+## Prüfungen
+
+`npm run lint`, `npm test` und `npm run build` prüfen Code, Regeln und Produktionsbuild.
+
+Die Tests enthalten eine lokale PostgreSQL Instanz mit PGlite und prüfen die Datenbankerweiterung sowie die Zugriffsregeln. Die Originaldatenbank wird dabei nicht angesprochen.
+
+Für eine Browserprüfung mit ausschließlich lokalen Testdaten `node tests/start-preview.mjs` ausführen. Die Vorschau läuft auf `http://localhost:3100`. Auf der Anmeldeseite können `test@noyoutube.local` und ein beliebiges Passwort verwendet werden. Diese Vorschau ist nur ein Testserver und darf nicht veröffentlicht werden.

@@ -1,115 +1,73 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
-import { parseDurationToSeconds } from '@/lib/youtube-api';
+import { NextRequest, NextResponse } from 'next/server'
+import { authenticateRequest } from '@/lib/server-auth'
+import { paginateFeed, searchPattern } from '@/lib/feed'
+import type { VideoItem } from '@/lib/supabase'
+import { isLikelyShort, shouldExcludeShorts } from '@/lib/shorts'
 
-function getAuthClient(request: NextRequest) {
-    const url = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
-    const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
-    const authHeader = request.headers.get('Authorization') || '';
-    const accessToken = authHeader.replace('Bearer ', '');
-
-    return createClient(url, anonKey, {
-        global: {
-            headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
-        },
-    });
-}
-
-/**
- * GET /api/feed?categoryId=xxx&page=1&limit=20&filter=all|channel|playlist
- * Liefert den deduplizierten Video-Feed
- */
 export async function GET(request: NextRequest) {
-    const { searchParams } = new URL(request.url);
-    const categoryId = searchParams.get('categoryId');
-    const page = parseInt(searchParams.get('page') || '1');
-    const limit = parseInt(searchParams.get('limit') || '20');
-    const filter = searchParams.get('filter') || 'all'; // all, channel, playlist
-    const userId = searchParams.get('userId');
+    const auth = await authenticateRequest(request)
+    if (auth instanceof NextResponse) return auth
 
-    if (!userId) {
-        return NextResponse.json({ error: 'userId erforderlich' }, { status: 400 });
+    const params = request.nextUrl.searchParams
+    const page = Number(params.get('page') || 1)
+    const limit = Number(params.get('limit') || 20)
+    const filter = params.get('filter') || 'all'
+    const category = params.get('categoryId')
+    const search = (params.get('q') || '').trim()
+    const sort = params.get('sort') || 'newest'
+    const seed = params.get('seed') || ''
+    const bookmarks = params.get('bookmarked') === 'true' || category === 'bookmarks'
+
+    if (!Number.isSafeInteger(page) || page < 1 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100
+        || !['all', 'channel', 'playlist'].includes(filter) || search.length > 200
+        || !['newest', 'random'].includes(sort) || seed.length > 100 || (sort === 'random' && !/^[\w-]{1,100}$/.test(seed))
+        || (category && !['all', 'bookmarks'].includes(category) && !/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(category))) {
+        return NextResponse.json({ error: 'Ungültige Filter oder Seitennummer.' }, { status: 400 })
     }
 
-    const supabase = getAuthClient(request);
-    const offset = (page - 1) * limit;
-
     try {
-        let query;
+        const rows: VideoItem[] = []
+        const categorySelected = category && !['all', 'bookmarks'].includes(category)
+        const pattern = searchPattern(search)
+        if (search && !pattern) return NextResponse.json(paginateFeed([], page, limit))
+        const { data: categoryRows, error: categoryError } = await auth.client.from('categories')
+            .select('id, exclude_shorts').eq('user_id', auth.user.id)
+        if (categoryError) throw categoryError
+        const categories = new Map((categoryRows || []).map(category => [category.id, category]))
 
-        if (categoryId && categoryId !== 'all' && categoryId !== 'bookmarks') {
-            // Feed for a specific category: join through source_categories
-            query = supabase
-                .from('video_items')
-                .select(`
-                    *,
-                    source:sources!inner(
-                        id, type, title, external_id,
-                        source_categories!inner(category_id)
-                    )
-                `, { count: 'exact' })
-                .eq('user_id', userId)
+        // Fetch complete matching batches so duplicates never consume page slots.
+        let offset = 0
+        while (true) {
+            let query = auth.client.from('video_items').select(categorySelected
+                ? '*, source:sources!inner(id, user_id, active, type, title, external_id, exclude_shorts, source_categories!inner(category_id))'
+                : '*, source:sources!inner(id, user_id, active, type, title, external_id, exclude_shorts, source_categories(category_id))')
+                .eq('user_id', auth.user.id)
+                .eq('source.user_id', auth.user.id)
+                .eq('source.active', true)
                 .eq('hidden', false)
-                .eq('source.source_categories.category_id', categoryId);
-        } else if (categoryId === 'bookmarks') {
-            // Bookmarked videos
-            query = supabase
-                .from('video_items')
-                .select('*, source:sources(id, type, title, external_id)', { count: 'exact' })
-                .eq('user_id', userId)
-                .eq('hidden', false)
-                .eq('bookmarked', true);
-        } else {
-            // All videos
-            query = supabase
-                .from('video_items')
-                .select('*, source:sources(id, type, title, external_id)', { count: 'exact' })
-                .eq('user_id', userId)
-                .eq('hidden', false);
+
+            if (categorySelected) query = query.eq('source.source_categories.category_id', category)
+            if (bookmarks) query = query.eq('bookmarked', true)
+            if (filter !== 'all') query = query.eq('source.type', filter)
+            if (pattern) query = query.or(`title.ilike.${pattern},channel_title.ilike.${pattern}`)
+
+            const { data, error } = await query.order('published_at', { ascending: false })
+                .order('id', { ascending: true }).range(offset, offset + 999)
+            if (error) throw error
+            const visible = (data || []).filter(row => {
+                const source = row.source as unknown as { exclude_shorts: boolean | null, source_categories: { category_id: string }[] }
+                const assigned = source.source_categories.map(link => categories.get(link.category_id)).filter(Boolean) as { id: string, exclude_shorts: boolean }[]
+                return !shouldExcludeShorts(source, assigned, categorySelected ? category : null) || !isLikelyShort(row as unknown as VideoItem)
+            })
+            rows.push(...(visible as unknown as VideoItem[]))
+            if (data.length < 1000) break
+            offset += 1000
         }
 
-        // Filter by source type
-        if (filter === 'channel') {
-            query = query.eq('source.type', 'channel');
-        } else if (filter === 'playlist') {
-            query = query.eq('source.type', 'playlist');
-        }
-
-        // Order and paginate
-        const { data: videos, error, count } = await query
-            .order('published_at', { ascending: false })
-            .range(offset, offset + limit - 1);
-
-        if (error) throw error;
-
-        // Deduplicate by video_id and filter out short videos (Shorts etc.)
-        const seen = new Set<string>();
-        const deduped = (videos || []).filter(v => {
-            if (seen.has(v.video_id)) return false;
-            seen.add(v.video_id);
-            // Always filter out videos with #shorts in title
-            const titleLower = (v.title || '').toLowerCase();
-            if (titleLower.includes('#shorts') || titleLower.includes('#short')) return false;
-            // Playlist videos are always shown
-            if (v.source?.type === 'playlist') return true;
-            // For channel videos: only show if duration > 3 minutes (or duration unknown)
-            if (v.duration) {
-                const seconds = parseDurationToSeconds(v.duration);
-                if (seconds > 0 && seconds < 180) return false;
-            }
-            return true;
-        });
-
-        return NextResponse.json({
-            videos: deduped,
-            total: count || 0,
-            page,
-            limit,
-            hasMore: offset + limit < (count || 0),
-        });
-    } catch (error: any) {
-        console.error('Feed error:', error);
-        return NextResponse.json({ error: error.message || 'Feed-Fehler' }, { status: 500 });
+        return NextResponse.json(paginateFeed(rows, page, limit, { sort: sort as 'newest' | 'random', seed }), {
+            headers: { 'Cache-Control': 'private, no-store' },
+        })
+    } catch {
+        return NextResponse.json({ error: 'Der Feed konnte nicht geladen werden. Prüfe die Datenbankverbindung.' }, { status: 503 })
     }
 }

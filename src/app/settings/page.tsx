@@ -2,7 +2,9 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { Container, Stack, Title, Text, Loader, Button, Group, ActionIcon } from '@mantine/core';
+import { Container, Stack, Title, Text, Loader, Button, Group, ActionIcon, Select, Progress, Alert } from '@mantine/core'
+import { NotificationSettings } from '@/components/NotificationSettings'
+import { useUsageLimit } from '@/components/UsageLimitProvider'
 import { LogOut, Eye, EyeOff, ChevronDown, ChevronUp } from 'lucide-react';
 import { useAuth } from '@/components/AuthProvider';
 import { supabase } from '@/lib/supabase';
@@ -19,6 +21,7 @@ interface HiddenVideo {
 export default function SettingsPage() {
     const router = useRouter();
     const { user, loading: authLoading, signOut } = useAuth();
+    const { record, storageError, setLimit } = useUsageLimit()
     const [stats, setStats] = useState({ sources: 0, videos: 0, categories: 0 });
     const [loading, setLoading] = useState(true);
     const [hiddenVideos, setHiddenVideos] = useState<HiddenVideo[]>([]);
@@ -52,7 +55,8 @@ export default function SettingsPage() {
     }, [user]);
 
     useEffect(() => {
-        loadStats();
+        const timer = window.setTimeout(() => { void loadStats() }, 0)
+        return () => window.clearTimeout(timer)
     }, [loadStats]);
 
     const loadHiddenVideos = async () => {
@@ -115,6 +119,22 @@ export default function SettingsPage() {
         <Container size="sm" px="md" py="lg">
             <Stack gap="lg">
                 <Title order={2}>Einstellungen</Title>
+
+                <div>
+                    <div className="section-label">Tägliches Zeitlimit</div>
+                    <Stack gap="sm">
+                        <Text size="sm" c="dimmed">Zählt die aktive Nutzung auf diesem Gerät. Bei Erreichen des Limits stoppt der Player und die Anwendung pausiert bis Mitternacht. Die Einstellungen bleiben erreichbar.</Text>
+                        <Select label="Maximale Nutzungsdauer pro Tag" value={String(record?.limitMinutes || 0)}
+                            disabled={!record} onChange={value => setLimit(Number(value || 0))} allowDeselect={false}
+                            data={[{ value: '0', label: 'Kein Limit' }, ...[5, 10, 15, 20, 30, 45, 60, 90, 120].map(minutes => ({ value: String(minutes), label: `${minutes} Minuten` }))]} />
+                        <Text size="sm">Heute genutzt: {Math.floor((record?.seconds || 0) / 60)} Minuten</Text>
+                        {!!record?.limitMinutes && <Progress aria-label="Verbrauchtes Tageslimit" color="gray" value={Math.min(100, record.seconds / (record.limitMinutes * 60) * 100)} />}
+                        {storageError && <Alert color="red">Der Browser kann dein Zeitlimit nicht dauerhaft speichern. Erlaube das Speichern von Websitedaten.</Alert>}
+                        <Text size="xs" c="dimmed">Das Limit wird für dein Konto in diesem Browser gespeichert und ist eine selbst verwaltete Nutzungspause.</Text>
+                    </Stack>
+                </div>
+
+                <NotificationSettings />
 
                 {/* Account */}
                 <div>

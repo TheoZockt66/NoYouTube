@@ -32,7 +32,11 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
             setSession(session);
             setUser(session?.user ?? null);
             setLoading(false);
-        });
+        }).catch(() => {
+            setSession(null)
+            setUser(null)
+            setLoading(false)
+        })
 
         const { data: { subscription } } = supabase.auth.onAuthStateChange(
             (_event, session) => {
@@ -46,6 +50,20 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
     }, []);
 
     async function signOut() {
+        if (session && 'serviceWorker' in navigator) {
+            try {
+                const registration = await navigator.serviceWorker.getRegistration('/')
+                const subscription = await registration?.pushManager.getSubscription()
+                if (subscription) {
+                    await subscription.unsubscribe()
+                    await fetch('/api/push', {
+                        method: 'DELETE',
+                        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+                        body: JSON.stringify({ endpoint: subscription.endpoint }),
+                    })
+                }
+            } catch {}
+        }
         await supabase.auth.signOut();
     }
 

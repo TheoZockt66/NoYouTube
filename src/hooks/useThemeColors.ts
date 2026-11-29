@@ -1,6 +1,5 @@
 'use client';
 
-import { useCallback } from 'react';
 
 /**
  * Hook for dark/light theme-aware colors (matching FitRepublic pattern)

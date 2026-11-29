@@ -2,12 +2,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveChannel, resolvePlaylist } from '@/lib/youtube-api';
 import { parseChannelInput, parsePlaylistInput } from '@/lib/youtube-utils';
+import { authenticateRequest } from '@/lib/server-auth'
 
 export async function POST(request: NextRequest) {
+    const auth = await authenticateRequest(request)
+    if (auth instanceof NextResponse) return auth
     try {
         const { type, input } = await request.json();
 
-        if (!input || !type) {
+        if (typeof input !== 'string' || input.length > 500 || !input.trim() || !type) {
             return NextResponse.json({ error: 'Typ und Eingabe erforderlich' }, { status: 400 });
         }
 
@@ -39,7 +42,7 @@ export async function POST(request: NextRequest) {
             if (parsed.type === 'channelId') {
                 try {
                     const rssUrl = `https://www.youtube.com/feeds/videos.xml?channel_id=${parsed.value}`;
-                    const res = await fetch(rssUrl);
+                    const res = await fetch(rssUrl, { signal: AbortSignal.timeout(15000) })
                     if (res.ok) {
                         const xml = await res.text();
                         const titleMatch = xml.match(/<title>([\s\S]*?)<\/title>/);
@@ -52,11 +55,9 @@ export async function POST(request: NextRequest) {
                 } catch { }
             }
 
-            // No API key and no RSS: accept the input as-is
-            return NextResponse.json({
-                title: parsed.value,
-                externalId: parsed.value,
-            });
+            return NextResponse.json({ error: parsed.type === 'channelId'
+                ? 'Dieser Kanal konnte auf YouTube nicht bestätigt werden. Bitte prüfe die Adresse.'
+                : 'Die Kanaladresse konnte nicht aufgelöst werden. Verwende die vollständige Kanal ID oder richte den YouTube API Schlüssel ein.' }, { status: 422 })
         }
 
         if (type === 'playlist') {
@@ -82,7 +83,7 @@ export async function POST(request: NextRequest) {
             // Fallback: try RSS
             try {
                 const rssUrl = `https://www.youtube.com/feeds/videos.xml?playlist_id=${playlistId}`;
-                const res = await fetch(rssUrl);
+                const res = await fetch(rssUrl, { signal: AbortSignal.timeout(15000) })
                 if (res.ok) {
                     const xml = await res.text();
                     const titleMatch = xml.match(/<title>([\s\S]*?)<\/title>/);
@@ -94,10 +95,7 @@ export async function POST(request: NextRequest) {
                 }
             } catch { }
 
-            return NextResponse.json({
-                title: playlistId,
-                externalId: playlistId,
-            });
+            return NextResponse.json({ error: 'Diese Playlist konnte auf YouTube nicht bestätigt werden.' }, { status: 422 })
         }
 
         return NextResponse.json({ error: 'Ungültiger Typ' }, { status: 400 });

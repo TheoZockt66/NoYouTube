@@ -202,7 +202,7 @@ create policy "Users can view own sync logs"
 -- ============================================
 -- Dieses View gibt pro User deduplizierte Videos zurück
 -- (ein Video erscheint nur einmal, auch wenn es über mehrere Sources kommt)
-create or replace view public.deduplicated_feed as
+create or replace view public.deduplicated_feed with (security_invoker = true) as
 select distinct on (vi.user_id, vi.video_id)
     vi.id,
     vi.user_id,

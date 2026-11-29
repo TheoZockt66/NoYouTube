@@ -1,4 +1,3 @@
-/* eslint-disable @next/next/no-img-element */
 'use client';
 
 import { Text, Stack, Group, Badge, Loader, Modal, Divider } from '@mantine/core';

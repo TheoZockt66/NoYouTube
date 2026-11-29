@@ -4,7 +4,9 @@
 import { useState } from 'react';
 import { VideoItem } from '@/lib/supabase';
 import { formatRelativeTime, formatDuration, formatViewCount } from '@/lib/youtube-utils';
-import { Eye, Bookmark, BookmarkCheck, EyeOff, Play, Sparkles } from 'lucide-react';
+import { Eye, Bookmark, BookmarkCheck, EyeOff, Play, Sparkles, ExternalLink, StickyNote } from 'lucide-react'
+import { usePlayback } from './PlaybackProvider'
+import { formatWatchedAt } from '@/lib/video-state'
 import { SummaryModal } from './SummaryModal';
 
 interface SummaryData {
@@ -32,6 +34,7 @@ export function VideoCard({ video, onToggleWatched, onToggleBookmark, onHide, on
     const [summaryLoading, setSummaryLoading] = useState(false);
     const [summaryModalOpen, setSummaryModalOpen] = useState(false);
     const [summaryError, setSummaryError] = useState('');
+    const { openNotes } = usePlayback()
 
     const handleSummarize = async () => {
         setSummaryModalOpen(true);
@@ -87,6 +90,13 @@ export function VideoCard({ video, onToggleWatched, onToggleBookmark, onHide, on
                     onClick={() => onPlay?.(video)}
                     role="button"
                     tabIndex={0}
+                    aria-label={`${video.title} abspielen`}
+                    onKeyDown={event => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault()
+                            onPlay?.(video)
+                        }
+                    }}
                 >
                     {thumbnail && (
                         <img
@@ -124,18 +134,23 @@ export function VideoCard({ video, onToggleWatched, onToggleBookmark, onHide, on
                         )}
                     </div>
 
+                    {video.watched && <p className="video-card__watched-status"><Eye size={12} />{formatWatchedAt(video.watched_at)}</p>}
                     <div className="video-card__actions">
                         <button
                             className={`video-card__action ${video.watched ? 'video-card__action--active' : ''}`}
                             onClick={() => onToggleWatched?.(video)}
                             title={video.watched ? 'Als ungesehen markieren' : 'Als gesehen markieren'}
+                            aria-label={video.watched ? 'Als ungesehen markieren' : 'Als gesehen markieren'}
+                            aria-pressed={video.watched}
                         >
                             <Eye size={16} />
                         </button>
                         <button
                             className={`video-card__action ${video.bookmarked ? 'video-card__action--active' : ''}`}
                             onClick={() => onToggleBookmark?.(video)}
-                            title={video.bookmarked ? 'Lesezeichen entfernen' : 'Lesezeichen setzen'}
+                            title={video.bookmarked ? 'Aus Später ansehen entfernen' : 'Zu Später ansehen hinzufügen'}
+                            aria-label={video.bookmarked ? 'Aus Später ansehen entfernen' : 'Zu Später ansehen hinzufügen'}
+                            aria-pressed={video.bookmarked}
                         >
                             {video.bookmarked ? <BookmarkCheck size={16} /> : <Bookmark size={16} />}
                         </button>
@@ -146,6 +161,14 @@ export function VideoCard({ video, onToggleWatched, onToggleBookmark, onHide, on
                         >
                             <EyeOff size={16} />
                         </button>
+
+                        <button className="video-card__action" title="Videonotizen" aria-label={`Notizen zu ${video.title}`} onClick={() => openNotes(video)}>
+                            <StickyNote size={16} />
+                        </button>
+                        <a className="video-card__action" href={`https://www.youtube.com/watch?v=${video.video_id}`}
+                            target="_blank" rel="noopener" title="Auf YouTube öffnen" aria-label="Auf YouTube öffnen">
+                            <ExternalLink size={16} />
+                        </a>
 
                         {/* AI Summary button — only for channel videos */}
                         {isChannel && (

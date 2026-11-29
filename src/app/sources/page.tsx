@@ -10,10 +10,12 @@ import { AddSourceModal } from '@/components/AddSourceModal';
 import { EditSourceModal } from '@/components/EditSourceModal';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { formatRelativeTime } from '@/lib/youtube-utils';
+import { notifications } from '@mantine/notifications'
 
 export default function SourcesPage() {
     const router = useRouter();
-    const { user, loading: authLoading } = useAuth();
+    const { user, loading: authLoading, session } = useAuth()
+    const [error, setError] = useState('')
     const [sources, setSources] = useState<Source[]>([]);
     const [categories, setCategories] = useState<Category[]>([]);
     const [loading, setLoading] = useState(true);
@@ -31,12 +33,11 @@ export default function SourcesPage() {
 
     const loadData = async () => {
         if (!user) return;
-        setLoading(true);
 
         const [sourcesRes, categoriesRes] = await Promise.all([
             supabase
                 .from('sources')
-                .select('*')
+                .select('*, source_categories(category:categories(*))')
                 .eq('user_id', user.id)
                 .order('created_at', { ascending: false }),
             supabase
@@ -46,13 +47,18 @@ export default function SourcesPage() {
                 .order('position', { ascending: true }),
         ]);
 
-        setSources(sourcesRes.data || []);
+        if (sourcesRes.error || categoriesRes.error) setError('Deine Abos konnten nicht geladen werden. Prüfe die Datenbankverbindung.')
+        else setError('')
+        setSources((sourcesRes.data || []).map(source => ({ ...source,
+            categories: source.source_categories.map((link: { category: Category }) => link.category).filter(Boolean),
+        })))
         setCategories(categoriesRes.data || []);
         setLoading(false);
     };
 
     useEffect(() => {
-        loadData();
+        const timer = window.setTimeout(() => { void loadData() }, 0)
+        return () => window.clearTimeout(timer)
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [user]);
 
@@ -60,7 +66,12 @@ export default function SourcesPage() {
         if (!deleteSource) return;
         setDeleting(true);
 
-        await supabase.from('sources').delete().eq('id', deleteSource.id);
+        const { error } = await supabase.from('sources').delete().eq('id', deleteSource.id)
+        if (error) {
+            notifications.show({ color: 'red', message: 'Das Abo konnte nicht entfernt werden.' })
+            setDeleting(false)
+            return
+        }
 
         setSources(prev => prev.filter(s => s.id !== deleteSource.id));
         setDeleteSource(null);
@@ -70,14 +81,16 @@ export default function SourcesPage() {
     const handleSyncSource = async (source: Source) => {
         setSyncingId(source.id);
         try {
-            await fetch('/api/sync', {
+            const response = await fetch('/api/sync', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token}` },
                 body: JSON.stringify({ sourceId: source.id }),
             });
+            const data = await response.json()
+            if (!response.ok || data.error) throw new Error(data.error || 'Die Synchronisierung ist fehlgeschlagen.')
             await loadData();
         } catch (err) {
-            console.error('Sync error:', err);
+            notifications.show({ color: 'red', message: err instanceof Error ? err.message : 'Die Synchronisierung ist fehlgeschlagen.' })
         } finally {
             setSyncingId(null);
         }
@@ -98,19 +111,20 @@ export default function SourcesPage() {
             <Stack gap="lg">
                 {/* Header */}
                 <Group justify="space-between" align="center">
-                    <Title order={2}>Quellen</Title>
+                    <Title order={2}>Deine Abos</Title>
                     <Button
                         leftSection={<Plus size={16} />}
                         onClick={() => setShowAddModal(true)}
                         styles={{ root: { backgroundColor: '#fff', color: '#000' } }}
                     >
-                        Hinzufügen
+                        Abonnieren
                     </Button>
                 </Group>
 
                 <Text size="sm" style={{ opacity: 0.5 }}>
                     YouTube-Kanäle und Playlists, die deinen Feed füllen.
                 </Text>
+                {error && <Text c="red" role="alert">{error}</Text>}
 
                 {/* Source list */}
                 {loading ? (
@@ -165,6 +179,10 @@ export default function SourcesPage() {
                                                 Fehler
                                             </Badge>
                                         )}
+                                        {source.categories?.map(category => <Badge key={category.id} size="xs" variant="light" color={category.color} mr={4}>{category.name}</Badge>)}
+                                        <Badge size="xs" variant="light" color="gray">
+                                            {source.exclude_shorts === null ? 'Shorts nach Kategorie' : source.exclude_shorts ? 'Ohne Shorts' : 'Mit Shorts'}
+                                        </Badge>
                                     </div>
                                 </div>
 
@@ -174,6 +192,7 @@ export default function SourcesPage() {
                                         color="gray"
                                         size="sm"
                                         onClick={() => setEditSource(source)}
+                                        aria-label={`${source.title} bearbeiten`}
                                     >
                                         <Edit2 size={14} />
                                     </ActionIcon>
@@ -182,6 +201,7 @@ export default function SourcesPage() {
                                         color="gray"
                                         size="sm"
                                         onClick={() => handleSyncSource(source)}
+                                        aria-label={`${source.title} aktualisieren`}
                                         loading={syncingId === source.id}
                                     >
                                         <RefreshCw size={14} />
@@ -191,6 +211,7 @@ export default function SourcesPage() {
                                         color="red"
                                         size="sm"
                                         onClick={() => setDeleteSource(source)}
+                                        aria-label={`${source.title} entfernen`}
                                     >
                                         <Trash2 size={14} />
                                     </ActionIcon>
@@ -211,6 +232,7 @@ export default function SourcesPage() {
 
             {/* Edit Source Modal */}
             <EditSourceModal
+                key={editSource?.id || 'none'}
                 opened={!!editSource}
                 onClose={() => setEditSource(null)}
                 onSaved={loadData}

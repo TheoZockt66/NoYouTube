@@ -43,7 +43,7 @@ export default function RegisterPage() {
 
             setSuccess(true);
             setLoading(false);
-        } catch (err) {
+        } catch {
             setError('Verbindung zum Server fehlgeschlagen. Bitte prüfe deine Internetverbindung und versuche es erneut.');
             setLoading(false);
         }
