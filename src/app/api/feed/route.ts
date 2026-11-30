@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authenticateRequest } from '@/lib/server-auth'
 import { paginateFeed, searchPattern } from '@/lib/feed'
-import type { VideoItem } from '@/lib/supabase'
+import type { Category, Source, VideoItem } from '@/lib/supabase'
 import { isLikelyShort, shouldExcludeShorts } from '@/lib/shorts'
 
 export async function GET(request: NextRequest) {
@@ -13,6 +13,7 @@ export async function GET(request: NextRequest) {
     const limit = Number(params.get('limit') || 20)
     const filter = params.get('filter') || 'all'
     const category = params.get('categoryId')
+    const sourceId = params.get('sourceId')
     const search = (params.get('q') || '').trim()
     const sort = params.get('sort') || 'newest'
     const seed = params.get('seed') || ''
@@ -21,15 +22,28 @@ export async function GET(request: NextRequest) {
     if (!Number.isSafeInteger(page) || page < 1 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100
         || !['all', 'channel', 'playlist'].includes(filter) || search.length > 200
         || !['newest', 'random'].includes(sort) || seed.length > 100 || (sort === 'random' && !/^[\w-]{1,100}$/.test(seed))
+        || (sourceId !== null && !/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(sourceId))
         || (category && !['all', 'bookmarks'].includes(category) && !/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(category))) {
         return NextResponse.json({ error: 'Ungültige Filter oder Seitennummer.' }, { status: 400 })
     }
 
     try {
+        let source: Source | undefined
+        if (sourceId) {
+            const { data, error } = await auth.client.from('sources')
+                .select('*, source_categories(category:categories(*))')
+                .eq('id', sourceId).eq('user_id', auth.user.id).eq('active', true).maybeSingle()
+            if (error) throw error
+            if (!data) return NextResponse.json({ error: 'Dieses Abo wurde nicht gefunden.' }, { status: 404 })
+            source = { ...data, categories: (data.source_categories || [])
+                .map((link: { category: Category | null }) => link.category).filter(Boolean) }
+        }
         const rows: VideoItem[] = []
         const categorySelected = category && !['all', 'bookmarks'].includes(category)
         const pattern = searchPattern(search)
-        if (search && !pattern) return NextResponse.json(paginateFeed([], page, limit))
+        if (search && !pattern) return NextResponse.json({ ...paginateFeed([], page, limit), source }, {
+            headers: { 'Cache-Control': 'private, no-store' },
+        })
         const { data: categoryRows, error: categoryError } = await auth.client.from('categories')
             .select('id, exclude_shorts').eq('user_id', auth.user.id)
         if (categoryError) throw categoryError
@@ -47,6 +61,7 @@ export async function GET(request: NextRequest) {
                 .eq('hidden', false)
 
             if (categorySelected) query = query.eq('source.source_categories.category_id', category)
+            if (sourceId) query = query.eq('source_id', sourceId)
             if (bookmarks) query = query.eq('bookmarked', true)
             if (filter !== 'all') query = query.eq('source.type', filter)
             if (pattern) query = query.or(`title.ilike.${pattern},channel_title.ilike.${pattern}`)
@@ -64,7 +79,7 @@ export async function GET(request: NextRequest) {
             offset += 1000
         }
 
-        return NextResponse.json(paginateFeed(rows, page, limit, { sort: sort as 'newest' | 'random', seed }), {
+        return NextResponse.json({ ...paginateFeed(rows, page, limit, { sort: sort as 'newest' | 'random', seed }), source }, {
             headers: { 'Cache-Control': 'private, no-store' },
         })
     } catch {

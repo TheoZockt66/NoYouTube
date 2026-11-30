@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link'
 import { useRouter } from 'next/navigation';
-import { Container, Stack, Title, Group, Button, Text, Loader, Badge, ActionIcon } from '@mantine/core';
-import { Plus, Tv, ListVideo, Trash2, RefreshCw, AlertCircle, Edit2 } from 'lucide-react';
+import { Avatar, Container, Stack, Title, Group, Button, Text, Loader, Badge, ActionIcon } from '@mantine/core';
+import { Plus, Tv, ListVideo, Trash2, RefreshCw, AlertCircle, ChevronRight, Edit2 } from 'lucide-react';
 import { useAuth } from '@/components/AuthProvider';
 import { supabase, Source, Category } from '@/lib/supabase';
 import { AddSourceModal } from '@/components/AddSourceModal';
@@ -147,13 +148,14 @@ export default function SourcesPage() {
                     <Stack gap="sm">
                         {sources.map(source => (
                             <div key={source.id} className="source-card">
-                                <div className="source-card__avatar">
+                                <Link href={`/sources/${source.id}`} className="source-card__link" aria-label={`${source.title} und Videos ansehen`}>
+                                <Avatar src={source.thumbnail_url} alt="" radius="xl" size={44}>
                                     {source.type === 'channel' ? (
                                         <Tv size={20} style={{ color: 'var(--text-muted)' }} />
                                     ) : (
                                         <ListVideo size={20} style={{ color: 'var(--text-muted)' }} />
                                     )}
-                                </div>
+                                </Avatar>
 
                                 <div className="source-card__body">
                                     <div className="source-card__title">{source.title}</div>
@@ -184,7 +186,9 @@ export default function SourcesPage() {
                                             {source.exclude_shorts === null ? 'Shorts nach Kategorie' : source.exclude_shorts ? 'Ohne Shorts' : 'Mit Shorts'}
                                         </Badge>
                                     </div>
+                                    <span className="source-card__open">Videos ansehen <ChevronRight size={14} aria-hidden="true" /></span>
                                 </div>
+                                </Link>
 
                                 <div className="source-card__actions">
                                     <ActionIcon

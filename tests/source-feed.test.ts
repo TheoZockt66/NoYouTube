@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict'
+import test, { type TestContext } from 'node:test'
+import { NextRequest } from 'next/server'
+import { GET } from '../src/app/api/feed/route'
+
+const userId = '10000000-0000-4000-8000-000000000001'
+const otherUserId = '10000000-0000-4000-8000-000000000002'
+const channelId = '30000000-0000-4000-8000-000000000001'
+const playlistId = '30000000-0000-4000-8000-000000000002'
+const privateChannelId = '30000000-0000-4000-8000-000000000003'
+const category = { id: '20000000-0000-4000-8000-000000000001', user_id: userId, name: 'Technik', exclude_shorts: true }
+const sources = [
+    { id: channelId, user_id: userId, active: true, type: 'channel', title: 'Eigener Kanal', exclude_shorts: null,
+        source_categories: [{ category_id: category.id, category }] },
+    { id: playlistId, user_id: userId, active: true, type: 'playlist', title: 'Eigene Playlist', exclude_shorts: null, source_categories: [] },
+    { id: privateChannelId, user_id: otherUserId, active: true, type: 'channel', title: 'Privates Abo', exclude_shorts: false, source_categories: [] },
+]
+const video = (id: string, sourceIndex: number, extra = {}) => ({
+    id: `${sourceIndex}:${id}`, video_id: id, source_id: sources[sourceIndex].id, source: sources[sourceIndex],
+    user_id: sources[sourceIndex].user_id, title: id, channel_title: 'Kanal', duration: 'PT10M',
+    published_at: '2026-11-30T12:00:00Z', hidden: false, watched: false, watched_at: null, bookmarked: false, ...extra,
+})
+
+function database(context: TestContext) {
+    const previousUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
+    const previousKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+    process.env.NEXT_PUBLIC_SUPABASE_URL = 'http://noyoutube.test'
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'local-test-publishable-key'
+    context.after(() => {
+        if (previousUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL
+        else process.env.NEXT_PUBLIC_SUPABASE_URL = previousUrl
+        if (previousKey === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+        else process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = previousKey
+    })
+    const videos = [video('Video eins', 0), video('Video zwei', 0, { bookmarked: true }), video('Kurz #shorts', 0, { duration: 'PT45S' }),
+        video('Video eins', 1), video('Nur in der Playlist', 1), video('Privates Video', 2)]
+
+    context.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
+        const url = new URL(input instanceof Request ? input.url : String(input))
+        const json = (value: unknown) => new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json' } })
+        if (url.pathname === '/auth/v1/user') return json({ id: userId, aud: 'authenticated', role: 'authenticated' })
+        const table = url.pathname.split('/').pop()
+        const data = table === 'sources' ? sources : table === 'categories' ? [category] : table === 'video_items' ? videos : null
+        assert.ok(data, `Unexpected database request: ${url.pathname}`)
+        const filtered = data.filter(row => [...url.searchParams].every(([key, value]) => {
+            if (!value.startsWith('eq.')) return true
+            const field = key.split('.').reduce<unknown>((object, part) =>
+                object && typeof object === 'object' ? (object as Record<string, unknown>)[part] : undefined, row)
+            return String(field) === value.slice(3)
+        })).filter(row => {
+            const search = url.searchParams.get('or')?.match(/title\.ilike\.%(.+?)%,/)?.[1]
+            return !search || ('title' in row && String(row.title).includes(search))
+        })
+        const offset = Number(url.searchParams.get('offset') || 0)
+        const limit = Number(url.searchParams.get('limit') || filtered.length)
+        return json(filtered.slice(offset, offset + limit))
+    })
+}
+
+const request = (query: string) => new NextRequest(`http://localhost/api/feed?${query}`, {
+    headers: { Authorization: 'Bearer local-test-session' },
+})
+
+test('a channel view contains only its own videos and applies the category Shorts setting', async context => {
+    database(context)
+    const response = await GET(request(`sourceId=${channelId}`))
+    assert.equal(response.status, 200)
+    assert.equal(response.headers.get('cache-control'), 'private, no-store')
+    const data = await response.json()
+    assert.equal(data.source.title, 'Eigener Kanal')
+    assert.equal(data.source.categories[0].name, 'Technik')
+    assert.deepEqual(data.videos.map((item: { title: string }) => item.title), ['Video eins', 'Video zwei'])
+    assert.equal(data.total, 2)
+    assert.ok(data.videos.every((item: { source_id: string }) => item.source_id === channelId))
+    const emptySearch = await GET(request(`sourceId=${channelId}&q=%25`))
+    assert.equal(emptySearch.headers.get('cache-control'), 'private, no-store')
+    const emptyData = await emptySearch.json()
+    assert.equal(emptyData.source.id, channelId)
+    assert.equal(emptyData.total, 0)
+})
+
+test('pagination, search and watch later stay within the selected subscription', async context => {
+    database(context)
+    const first = await (await GET(request(`sourceId=${channelId}&limit=1`))).json()
+    const second = await (await GET(request(`sourceId=${channelId}&limit=1&page=2`))).json()
+    assert.equal(first.hasMore, true)
+    assert.equal(second.hasMore, false)
+    assert.notEqual(first.videos[0].video_id, second.videos[0].video_id)
+    const saved = await (await GET(request(`sourceId=${channelId}&bookmarked=true`))).json()
+    assert.deepEqual(saved.videos.map((item: { title: string }) => item.title), ['Video zwei'])
+    const search = await (await GET(request(`sourceId=${channelId}&q=Playlist`))).json()
+    assert.equal(search.total, 0)
+    assert.equal(search.source.id, channelId)
+    const playlist = await (await GET(request(`sourceId=${playlistId}`))).json()
+    assert.equal(playlist.source.type, 'playlist')
+    assert.equal(playlist.total, 2)
+    assert.ok(playlist.videos.every((item: { source_id: string }) => item.source_id === playlistId))
+})
+
+test('foreign, unknown and malformed subscription IDs never expose source details or videos', async context => {
+    database(context)
+    for (const sourceId of [privateChannelId, '30000000-0000-4000-8000-000000000099']) {
+        const response = await GET(request(`sourceId=${sourceId}&q=%25`))
+        assert.equal(response.status, 404)
+        const data = await response.json()
+        assert.equal(data.source, undefined)
+        assert.equal(data.videos, undefined)
+    }
+    for (const sourceId of ['', 'invalid', `${channelId},${privateChannelId}`]) {
+        assert.equal((await GET(request(`sourceId=${sourceId}`))).status, 400)
+    }
+    assert.equal((await GET(new NextRequest(`http://localhost/api/feed?sourceId=${channelId}`))).status, 401)
+})

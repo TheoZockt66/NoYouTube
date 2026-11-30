@@ -16,6 +16,7 @@ Deine abonnierten YouTube Kanäle in einem persönlichen Feed, sortiert nach Kat
 10. Innerhalb einer Kategorie zwischen „Neueste“ und zufälligen „Vorschlägen“ wechseln. „Neue Vorschläge“ mischt die Auswahl erneut.
 11. Mehrere Notizen pro Video anlegen und bearbeiten, sowohl direkt an der Videokarte als auch im Player.
 12. Auf der Seite „Notizen“ alle eigenen Notizen mit verknüpftem Video durchsuchen und die Videos direkt in der App abspielen.
+13. Abonnierte Kanäle und Playlists öffnen und ihre eingelesenen Videos durchsuchen. „Neueste“, „Vorschläge“ und „Später ansehen“ bleiben auf das gewählte Abo beschränkt. Kanalnamen an Videokarten führen ebenfalls zur Kanalansicht.
 
 ## Reaktivierung
 

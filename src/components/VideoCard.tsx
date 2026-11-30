@@ -2,6 +2,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link'
 import { VideoItem } from '@/lib/supabase';
 import { formatRelativeTime, formatDuration, formatViewCount } from '@/lib/youtube-utils';
 import { Eye, Bookmark, BookmarkCheck, EyeOff, Play, Sparkles, ExternalLink, StickyNote } from 'lucide-react'
@@ -121,7 +122,9 @@ export function VideoCard({ video, onToggleWatched, onToggleBookmark, onHide, on
                     </h3>
 
                     <div className="video-card__meta">
-                        <span className="video-card__channel">{video.channel_title}</span>
+                        {isChannel && video.source ? <Link href={`/sources/${video.source.id}`} className="video-card__channel video-card__channel--link"
+                            aria-label={`${video.channel_title || video.source.title} und Videos ansehen`}>{video.channel_title || video.source.title}</Link>
+                            : <span className="video-card__channel">{video.channel_title}</span>}
                         <span className="video-card__dot">·</span>
                         <span className="video-card__date">{formatRelativeTime(video.published_at)}</span>
                         {video.view_count !== null && video.view_count !== undefined && (
