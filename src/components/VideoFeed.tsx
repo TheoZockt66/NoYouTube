@@ -17,6 +17,7 @@ import { useSync } from '@/components/SyncProvider'
 import { PullToRefresh } from '@/components/PullToRefresh'
 import { watchedState } from '@/lib/video-state'
 import { EditSourceModal } from '@/components/EditSourceModal'
+import { AddSourceModal } from '@/components/AddSourceModal'
 
 function suggestionSeed() {
     return `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`
@@ -35,6 +36,7 @@ export function VideoFeed({ sourceId }: { sourceId?: string }) {
     const basePath = sourceId ? `/sources/${sourceId}` : '/'
     const [source, setSource] = useState<Source | null>(null)
     const [editingSource, setEditingSource] = useState(false)
+    const [subscribing, setSubscribing] = useState(false)
     const [categories, setCategories] = useState<Category[]>([])
     const [videos, setVideos] = useState<VideoItem[]>([])
     const [filter, setFilter] = useState('all')
@@ -197,6 +199,8 @@ export function VideoFeed({ sourceId }: { sourceId?: string }) {
                 onClick={() => setSearchInput('')}><X size={16} /></button> : undefined} />
         {!sourceId && <AnimatedTabs tabs={[{ id: 'all', label: 'Alle Kategorien' }, ...categories.map(category => ({ id: category.id, label: category.name }))]}
             activeTab={activeCategory} onTabChange={category => updateLocation(category, watchLater)} />}
+        {!sourceId && activeCategory !== 'all' && <Button variant="subtle" color="gray" leftSection={<Plus size={16} />}
+            onClick={() => setSubscribing(true)} style={{ alignSelf: 'flex-start' }}>In dieser Kategorie abonnieren</Button>}
         <Group justify="space-between" gap="sm">
             <AnimatedTabs tabs={[{ id: 'newest', label: 'Neueste' }, { id: 'random', label: 'Vorschläge' }]}
                 activeTab={sort} onTabChange={value => {
@@ -231,7 +235,7 @@ export function VideoFeed({ sourceId }: { sourceId?: string }) {
                     : search ? sourceId ? 'Die Suche berücksichtigt die Videos dieses Abos und deine Filter.' : 'Die Suche berücksichtigt deine abonnierten Quellen und die gewählten Filter.'
                     : sourceId ? 'Für dieses Abo sind noch keine passenden Videos eingelesen. Aktualisiere die Videos oder prüfe deine Filter.'
                     : 'Abonniere einen Kanal oder aktualisiere deinen Feed.'}</p>
-                {!sourceId && !watchLater && !search && <Button component="a" href="/sources" leftSection={<Plus size={16} />}>Kanäle abonnieren</Button>}
+                {!sourceId && !watchLater && !search && <Button onClick={() => setSubscribing(true)} leftSection={<Plus size={16} />}>Kanäle abonnieren</Button>}
             </div> : sort === 'random' || viewMode === 'grid' ? <div className="video-grid">{videos.map(renderCard)}</div>
                 : <Stack gap="xl">{[...groups].map(([label, items]) => <div key={label}>
                     <Text size="sm" fw={600} c="dimmed" mb="sm">{label}</Text>
@@ -241,5 +245,9 @@ export function VideoFeed({ sourceId }: { sourceId?: string }) {
     </Stack></Container>
         {source && <EditSourceModal key={source.id} source={source} opened={editingSource}
             onClose={() => setEditingSource(false)} onSaved={() => setRevision(previous => previous + 1)} categories={categories} />}
+        {!sourceId && <AddSourceModal opened={subscribing} onClose={() => setSubscribing(false)} categories={categories}
+            initialCategoryId={activeCategory !== 'all' ? activeCategory : undefined}
+            onSourceAdded={() => setRevision(previous => previous + 1)}
+            onCategoryCreated={category => setCategories(previous => previous.some(item => item.id === category.id) ? previous : [...previous, category])} />}
     </PullToRefresh>
 }

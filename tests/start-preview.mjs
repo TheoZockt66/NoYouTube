@@ -15,11 +15,11 @@ const categories = [
     { id: musicId, user_id: userId, name: 'Musik', color: '#00C853', position: 1, exclude_shorts: true },
 ]
 const sources = [
-    { id: sourceId, user_id: userId, title: 'Testkanal', type: 'channel', external_id: 'UCtestchannel000000000000', active: true,
+    { id: sourceId, user_id: userId, title: 'Testkanal', type: 'channel', external_id: `UC${'testchannel'.padEnd(22, '0')}`, active: true,
         last_sync_at: now, exclude_shorts: null, error_count: 0, created_at: now },
     { id: playlistId, user_id: userId, title: 'Testplaylist', type: 'playlist', external_id: 'PLtest', active: true,
         last_sync_at: now, exclude_shorts: null, error_count: 0, created_at: now },
-    { id: musicSourceId, user_id: userId, title: 'Musikkanal', type: 'channel', external_id: 'UCmusic000000000000000000', active: true,
+    { id: musicSourceId, user_id: userId, title: 'Musikkanal', type: 'channel', external_id: `UC${'music'.padEnd(22, '0')}`, active: true,
         last_sync_at: now, exclude_shorts: null, error_count: 0, created_at: now },
 ]
 let links = sources.map(source => ({ id: source.id + ':link', source_id: source.id, category_id: source.id === musicSourceId ? musicId : techId }))
@@ -41,6 +41,15 @@ let videos = [
 const notes = []
 const logs = []
 let upstreamCalls = 0
+let failNextUpstream = false
+const discoveryChannels = [
+    { id: sources[0].external_id, title: 'Testkanal', handle: '@testkanal', description: 'Technik verstehen und Neues entdecken.', color: '#0A84FF' },
+    { id: `UC${'a'.repeat(22)}`, title: 'Wissen mit Anna', handle: '@wissenmitanna', description: 'Wissenschaft und Hintergründe verständlich erklärt.', color: '#845EF7' },
+    { id: `UC${'b'.repeat(22)}`, title: 'Wissen im Alltag', handle: '@wissenimalltag', description: 'Neugierige Fragen und ausführliche Antworten aus dem Alltag.', color: '#00A67D' },
+]
+const channelItem = channel => ({ id: channel.id, snippet: { title: channel.title, customUrl: channel.handle, description: channel.description,
+    thumbnails: { medium: { url: `http://127.0.0.1:54329/__test/avatar?${new URLSearchParams({ name: channel.title[0], color: channel.color })}` } } },
+    contentDetails: { relatedPlaylists: { uploads: `UU${channel.id.slice(2)}` } } })
 const user = { id: userId, aud: 'authenticated', role: 'authenticated', email: 'test@noyoutube.local',
     app_metadata: { provider: 'email' }, user_metadata: {}, created_at: now }
 const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url')
@@ -72,13 +81,42 @@ const server = http.createServer(async (request, response) => {
         expires_in: 86400, expires_at: Math.floor(Date.now() / 1000) + 86400, token_type: 'bearer', user })
     if (url.pathname === '/auth/v1/user') return send(user)
     if (url.pathname === '/auth/v1/logout') return send({})
-    if (url.pathname === '/__test/state') return send({ upstreamCalls, notes, videos })
+    if (url.pathname === '/__test/state') return send({ upstreamCalls, notes, videos, sources, categories, links })
+    if (url.pathname === '/__test/config' && request.method === 'POST') {
+        failNextUpstream = body.failNextUpstream === true
+        return send({})
+    }
+    if (url.pathname === '/__test/avatar') {
+        const colors = ['#0A84FF', '#845EF7', '#00A67D']
+        const color = colors.includes(url.searchParams.get('color')) ? url.searchParams.get('color') : colors[0]
+        const letter = url.searchParams.get('name') === 'T' ? 'T' : 'W'
+        response.writeHead(200, { 'Content-Type': 'image/svg+xml' })
+        return response.end(`<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><rect width="96" height="96" rx="48" fill="${color}"/><text x="48" y="62" text-anchor="middle" fill="white" font-family="Arial" font-size="42">${letter}</text></svg>`)
+    }
     if (url.pathname === '/__upstream') {
         const upstream = new URL(url.searchParams.get('url'))
+        if (upstream.pathname.endsWith('/search')) {
+            const query = (upstream.searchParams.get('q') || '').toLocaleLowerCase()
+            if (query === 'langsam') await new Promise(resolve => setTimeout(resolve, 800))
+            return send({ items: discoveryChannels.filter(channel => query === 'langsam' || query === 'kanal'
+                || `${channel.title} ${channel.handle}`.toLocaleLowerCase().includes(query)).map(channel => ({ id: { channelId: channel.id } })) })
+        }
+        if (upstream.pathname.endsWith('/channels')) {
+            const handle = upstream.searchParams.get('forHandle')?.replace(/^@/, '').toLocaleLowerCase()
+            const ids = (upstream.searchParams.get('id') || '').split(',')
+            return send({ items: discoveryChannels.filter(channel => handle ? channel.handle.slice(1).toLocaleLowerCase() === handle : ids.includes(channel.id)).map(channelItem) })
+        }
+        if (upstream.pathname.endsWith('/playlists')) return send({ items: [{ id: upstream.searchParams.get('id'), snippet: {
+            title: upstream.searchParams.get('id') === 'PLtest' ? 'Testplaylist' : 'Neue Wissensplaylist', description: 'Ausgewählte Videos zum Lernen.', thumbnails: {},
+        } }] })
         if (upstream.pathname.endsWith('/videos')) return send({ items: (upstream.searchParams.get('id') || '').split(',').map(id => ({
             id, contentDetails: { duration: id === 'shortvideo1' ? 'PT45S' : 'PT10M' },
         })) })
         upstreamCalls += 1
+        if (failNextUpstream) {
+            failNextUpstream = false
+            return send({ error: 'Temporary upstream failure for local validation' }, 503)
+        }
         const music = upstream.searchParams.get('channel_id') === sources.find(source => source.id === musicSourceId).external_id
         const incoming = [{ videoId: `${music ? 'mus' : 'new'}${String(Math.ceil(upstreamCalls / 3)).padStart(8, '0')}`, title: music ? 'Frisch aus dem Musikkanal' : 'Frisch von YouTube eingelesen',
             publishedAt: new Date().toISOString() }]
@@ -90,7 +128,7 @@ const server = http.createServer(async (request, response) => {
         } })) })
         if (upstream.pathname === '/feeds/videos.xml') {
             response.writeHead(200, { 'Content-Type': 'application/atom+xml' })
-            return response.end(`<feed>${upstreamVideos.map(video => `<entry><yt:videoId>${video.videoId}</yt:videoId><title>${video.title}</title><yt:channelId>test-channel</yt:channelId><author><name>Testkanal</name></author><published>${video.publishedAt}</published></entry>`).join('')}</feed>`)
+            return response.end(`<feed><title>Testkanal</title>${upstreamVideos.map(video => `<entry><yt:videoId>${video.videoId}</yt:videoId><title>${video.title}</title><yt:channelId>test-channel</yt:channelId><author><name>Testkanal</name></author><published>${video.publishedAt}</published></entry>`).join('')}</feed>`)
         }
         return send({ error: 'Not available in the local preview' }, 404)
     }
@@ -101,6 +139,23 @@ const server = http.createServer(async (request, response) => {
         return send(null)
     }
     const table = url.pathname.split('/').pop()
+    if (request.method === 'POST' && table === 'sources') {
+        if (sources.some(source => source.user_id === body.user_id && source.external_id === body.external_id)) return send({ code: '23505', message: 'Already subscribed' }, 409)
+        const source = { id: randomUUID(), created_at: new Date().toISOString(), error_count: 0, last_sync_at: null, ...body }
+        sources.push(source)
+        return send(request.headers.accept?.includes('application/vnd.pgrst.object+json') ? source : [source])
+    }
+    if (request.method === 'POST' && table === 'categories') {
+        if (categories.some(category => category.user_id === body.user_id && category.name === body.name)) return send({ code: '23505', message: 'Category exists' }, 409)
+        const category = { id: randomUUID(), created_at: new Date().toISOString(), ...body }
+        categories.push(category)
+        return send(request.headers.accept?.includes('application/vnd.pgrst.object+json') ? category : [category])
+    }
+    if (request.method === 'POST' && table === 'source_categories') {
+        const assignments = (Array.isArray(body) ? body : [body]).map(assignment => ({ id: randomUUID(), ...assignment }))
+        links.push(...assignments)
+        return send(assignments)
+    }
     let rows = table === 'categories' ? categories : table === 'sources' ? sources
         : table === 'source_categories' ? links : table === 'video_items' ? videos : table === 'video_notes' ? notes : table === 'sync_logs' ? logs : []
     rows = rows.filter(row => [...url.searchParams].every(([key, value]) => {
@@ -124,6 +179,10 @@ const server = http.createServer(async (request, response) => {
     }
     if (request.method === 'DELETE') {
         if (table === 'video_items') videos = videos.filter(row => !rows.includes(row))
+        if (table === 'sources') {
+            rows.forEach(row => sources.splice(sources.indexOf(row), 1))
+            links = links.filter(link => !rows.some(row => row.id === link.source_id))
+        }
         return send([])
     }
     if (request.method === 'POST' && table === 'video_notes') {

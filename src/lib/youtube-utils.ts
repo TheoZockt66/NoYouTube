@@ -18,7 +18,7 @@ export function parseChannelInput(input: string): { type: 'channelId' | 'handle'
     try {
         const url = new URL(trimmed);
         if (!['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(url.hostname) || !['https:', 'http:'].includes(url.protocol)) return null
-        const path = url.pathname;
+        const path = decodeURIComponent(url.pathname);
 
         // /channel/UC...
         const channelMatch = path.match(/^\/channel\/(UC[\w-]{22})/);
@@ -27,7 +27,7 @@ export function parseChannelInput(input: string): { type: 'channelId' | 'handle'
         }
 
         // /@handle
-        const handleMatch = path.match(/^\/@([\w.-]+)/);
+        const handleMatch = path.match(/^\/@([\p{L}\p{N}_.-]+)(?:\/|$)/u);
         if (handleMatch) {
             return { type: 'handle', value: handleMatch[1] };
         }
@@ -51,6 +51,18 @@ export function parseChannelInput(input: string): { type: 'channelId' | 'handle'
     }
 
     return null;
+}
+
+export function parseSourceInput(input: string) {
+    const trimmed = input.trim()
+    if (!trimmed || trimmed.length > 500) return null
+    const normalized = /^(?:(?:www|m)\.)?youtube\.com\//i.test(trimmed) ? `https://${trimmed}` : trimmed
+    const playlist = parsePlaylistInput(normalized)
+    if (playlist && (normalized.includes('://') || trimmed.length >= 13)) return { type: 'playlist' as const, value: playlist }
+    const channel = parseChannelInput(normalized)
+    if (channel) return { ...channel, type: 'channel' as const, lookup: channel.type }
+    if (/^(?:https?:|www\.|@)/i.test(trimmed) || trimmed.includes('://') || trimmed.length > 100) return null
+    return { type: 'search' as const, value: trimmed }
 }
 
 /**

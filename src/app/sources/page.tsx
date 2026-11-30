@@ -232,6 +232,7 @@ export default function SourcesPage() {
                 onClose={() => setShowAddModal(false)}
                 categories={categories}
                 onSourceAdded={loadData}
+                onCategoryCreated={category => setCategories(previous => previous.some(item => item.id === category.id) ? previous : [...previous, category])}
             />
 
             {/* Edit Source Modal */}

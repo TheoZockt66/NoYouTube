@@ -17,6 +17,15 @@ Deine abonnierten YouTube Kanäle in einem persönlichen Feed, sortiert nach Kat
 11. Mehrere Notizen pro Video anlegen und bearbeiten, sowohl direkt an der Videokarte als auch im Player.
 12. Auf der Seite „Notizen“ alle eigenen Notizen mit verknüpftem Video durchsuchen und die Videos direkt in der App abspielen.
 13. Abonnierte Kanäle und Playlists öffnen und ihre eingelesenen Videos durchsuchen. „Neueste“, „Vorschläge“ und „Später ansehen“ bleiben auf das gewählte Abo beschränkt. Kanalnamen an Videokarten führen ebenfalls zur Kanalansicht.
+14. Kanäle nach Namen suchen oder einen @Namen beziehungsweise Link einfügen. Treffer zeigen Kanalbild und Beschreibung sowie vorhandene Abos. Kategorien lassen sich direkt auswählen und anlegen. Beim Abonnieren aus einer Kategorie ist diese vorausgewählt.
+
+## Abonnieren
+
+Der Dialog öffnet sich auf dem Handy am unteren Bildschirmrand. Namen werden mit „Suchen“ oder der Eingabetaste gesucht. Kanaladressen, @Namen und Playlistlinks werden nach einer kurzen Eingabepause automatisch erkannt. Die Suche zeigt mehrere passende Kanäle zur bewussten Auswahl. Sie verwendet den vorhandenen YouTube API Schlüssel auf dem Server. Ohne diesen Schlüssel bleiben direkte Kanaladressen mit Kanal ID über RSS nutzbar.
+
+Ein Abo kann mehreren Kategorien zugeordnet werden. Neue Kategorien lassen sich im selben Dialog erstellen und werden sofort ausgewählt. Die Shorts Vorgabe wird aus den Kategorien übernommen und kann für das Abo angepasst werden. In einer geöffneten Kategorie führt „In dieser Kategorie abonnieren“ direkt zu diesem Ablauf.
+
+Das Speichern des Abos und der erste Videoabruf werden getrennt angezeigt. Bei einem fehlgeschlagenen Abruf bleibt das Abo erhalten. „Videos erneut laden“ wiederholt ausschließlich den Abruf. Bereits vorhandene Abos werden erkannt und können direkt geöffnet werden. Nach dem Abonnieren führen Schaltflächen zu den Kanalvideos oder zum Feed. Der Dialog kann anschließend für einen weiteren Kanal verwendet werden.
 
 ## Reaktivierung
 

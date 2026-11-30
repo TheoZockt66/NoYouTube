@@ -931,6 +931,122 @@ body {
     overflow-wrap: anywhere;
 }
 
+.subscription-dialog__inner {
+    padding: 24px 16px;
+    align-items: center;
+}
+
+.subscription-dialog {
+    background: var(--card-bg);
+    max-height: calc(100dvh - 48px);
+}
+
+.subscription-dialog__header {
+    background: var(--card-bg);
+    border-bottom: 1px solid var(--border-color);
+}
+
+.subscription-dialog__body {
+    padding: 24px;
+}
+
+.subscription-flow {
+    min-width: 0;
+}
+
+.subscription-candidate {
+    width: 100%;
+    padding: 14px;
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    background: transparent;
+    color: var(--app-fg);
+    text-align: left;
+    cursor: pointer;
+}
+
+.subscription-candidate:hover {
+    background: var(--subtle-bg);
+    border-color: var(--text-muted);
+}
+
+.subscription-candidate:focus-visible,
+.subscription-shorts summary:focus-visible {
+    outline: 2px solid var(--info);
+    outline-offset: 3px;
+}
+
+.subscription-candidate__identity,
+.subscription-candidate__text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.subscription-selection {
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.subscription-category label {
+    min-height: 44px;
+}
+
+.subscription-new-category,
+.subscription-shorts {
+    padding: 14px;
+    border-radius: 12px;
+    background: var(--subtle-bg);
+}
+
+.subscription-shorts summary {
+    width: fit-content;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
+.subscription-success-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    color: var(--success);
+    background: var(--subtle-bg);
+}
+
+.subscription-result-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+@media (max-width: 640px) {
+    .subscription-dialog__inner {
+        padding: 0;
+        align-items: flex-end;
+    }
+
+    .subscription-dialog {
+        width: 100%;
+        max-height: 92dvh;
+        border-radius: 24px 24px 0 0;
+    }
+
+    .subscription-dialog__body {
+        padding: 20px 16px max(20px, env(safe-area-inset-bottom, 0px));
+    }
+
+    .subscription-result-actions {
+        grid-template-columns: 1fr;
+    }
+}
+
 .source-card__title {
     font-size: 14px;
     font-weight: 600;

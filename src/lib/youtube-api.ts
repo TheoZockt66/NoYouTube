@@ -105,7 +105,7 @@ function extractTag(xml: string, tag: string): string {
     return match ? match[1].trim() : '';
 }
 
-function decodeXmlEntities(text: string): string {
+export function decodeXmlEntities(text: string): string {
     return text
         .replace(/&amp;/g, '&')
         .replace(/&lt;/g, '<')
