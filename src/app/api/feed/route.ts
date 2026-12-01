@@ -3,6 +3,7 @@ import { authenticateRequest } from '@/lib/server-auth'
 import { paginateFeed, searchPattern } from '@/lib/feed'
 import type { Category, Source, VideoItem } from '@/lib/supabase'
 import { isLikelyShort, shouldExcludeShorts } from '@/lib/shorts'
+import { matchesTitleFilter } from '@/lib/title-filter'
 
 export async function GET(request: NextRequest) {
     const auth = await authenticateRequest(request)
@@ -53,8 +54,8 @@ export async function GET(request: NextRequest) {
         let offset = 0
         while (true) {
             let query = auth.client.from('video_items').select(categorySelected
-                ? '*, source:sources!inner(id, user_id, active, type, title, external_id, exclude_shorts, source_categories!inner(category_id))'
-                : '*, source:sources!inner(id, user_id, active, type, title, external_id, exclude_shorts, source_categories(category_id))')
+                ? '*, source:sources!inner(id, user_id, active, type, title, title_filter, external_id, exclude_shorts, source_categories!inner(category_id))'
+                : '*, source:sources!inner(id, user_id, active, type, title, title_filter, external_id, exclude_shorts, source_categories(category_id))')
                 .eq('user_id', auth.user.id)
                 .eq('source.user_id', auth.user.id)
                 .eq('source.active', true)
@@ -70,7 +71,8 @@ export async function GET(request: NextRequest) {
                 .order('id', { ascending: true }).range(offset, offset + 999)
             if (error) throw error
             const visible = (data || []).filter(row => {
-                const source = row.source as unknown as { exclude_shorts: boolean | null, source_categories: { category_id: string }[] }
+                const source = row.source as unknown as { title_filter: string | null, exclude_shorts: boolean | null, source_categories: { category_id: string }[] }
+                if (!matchesTitleFilter(row.title, source.title_filter)) return false
                 const assigned = source.source_categories.map(link => categories.get(link.category_id)).filter(Boolean) as { id: string, exclude_shorts: boolean }[]
                 return !shouldExcludeShorts(source, assigned, categorySelected ? category : null) || !isLikelyShort(row as unknown as VideoItem)
             })

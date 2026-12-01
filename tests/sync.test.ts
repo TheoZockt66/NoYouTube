@@ -10,10 +10,12 @@ function database(failInsert = false, previous: Record<string, unknown>[] = []) 
     const inserted = new Map<string, Record<string, unknown>>()
     const sourceUpdates: Record<string, unknown>[] = []
     const logs: Record<string, unknown>[] = []
+    const videoUpdates: { values: Record<string, unknown>, filters: Record<string, unknown> }[] = []
     const client = {
         from(table: string) {
             let operation = 'select'
             let payload: Record<string, unknown> | Record<string, unknown>[] = {}
+            const filters: Record<string, unknown> = {}
             const query = {
                 insert(value: Record<string, unknown>) { operation = 'insert'
                     payload = value
@@ -25,7 +27,8 @@ function database(failInsert = false, previous: Record<string, unknown>[] = []) 
                     payload = value
                     return query },
                 select() { return query },
-                eq() { return query },
+                eq(column: string, value: unknown) { filters[column] = value
+                    return query },
                 in() { return query },
                 order() { return query },
                 range() { return query },
@@ -35,6 +38,7 @@ function database(failInsert = false, previous: Record<string, unknown>[] = []) 
                     if (table === 'source_categories') return Promise.resolve(resolve({ data: [{ category: { id: 'tech', exclude_shorts: true } }], error: null }))
                     if (table === 'sources' && operation === 'update') sourceUpdates.push(payload as Record<string, unknown>)
                     if (table === 'sync_logs' && operation === 'update') logs.push(payload as Record<string, unknown>)
+                    if (table === 'video_items' && operation === 'update') videoUpdates.push({ values: payload as Record<string, unknown>, filters })
                     if (table === 'video_items' && operation === 'upsert') {
                         if (failInsert) return Promise.resolve(resolve({ data: null, error: new Error('insert failed') }))
                         const rows = (payload as Record<string, unknown>[]).filter(row => !inserted.has(String(row.video_id)))
@@ -47,7 +51,7 @@ function database(failInsert = false, previous: Record<string, unknown>[] = []) 
             return query
         },
     } as unknown as SupabaseClient
-    return { client, inserted, sourceUpdates, logs }
+    return { client, inserted, sourceUpdates, logs, videoUpdates }
 }
 
 const source = { id: 'source', user_id: 'user', type: 'channel', external_id: 'channel', title: 'Channel',
@@ -114,4 +118,24 @@ test('new imports from another source inherit the watched timestamp and saved st
     assert.equal(db.inserted.get('long')?.watched, true)
     assert.equal(db.inserted.get('long')?.watched_at, '2026-11-29T12:00:00Z')
     assert.equal(db.inserted.get('long')?.bookmarked, true)
+})
+
+test('the title rule is applied before import and refreshed titles never overwrite viewing state', async context => {
+    const { syncSource } = await syncModule
+    context.mock.method(globalThis, 'fetch', (input: string | URL | Request) => {
+        if (String(input).includes('/feeds/')) return Promise.resolve(new Response(`<feed>
+            <entry><yt:videoId>evening</yt:videoId><title>tagesschau 20:00\u202fUHR, 30.11.2026</title><published>2026-11-30T19:00:00Z</published></entry>
+            <entry><yt:videoId>afternoon</yt:videoId><title>tagesschau 18:00 Uhr, 30.11.2026</title><published>2026-11-30T17:00:00Z</published></entry>
+            </feed>`))
+        return Promise.resolve(Response.json({ items: ['evening', 'afternoon'].map(id => ({ id, contentDetails: { duration: 'PT20M' } })) }))
+    })
+    const db = database(false, [{ video_id: 'evening', watched: true, watched_at: '2026-11-30T20:00:00Z', bookmarked: true }])
+    const result = await syncSource(db.client, { ...source, title_filter: ' 20:00   Uhr ' }, true)
+    assert.equal(result.videosNew, 1)
+    assert.deepEqual([...db.inserted.keys()], ['evening'])
+    assert.equal(db.inserted.get('evening')?.watched_at, '2026-11-30T20:00:00Z')
+    assert.equal(db.inserted.get('evening')?.bookmarked, true)
+    assert.ok(db.videoUpdates.some(update => update.filters.video_id === 'afternoon' && String(update.values.title).includes('18:00')))
+    assert.ok(db.videoUpdates.every(update => update.filters.user_id === source.user_id && update.filters.source_id === source.id))
+    assert.ok(db.videoUpdates.every(update => !['watched', 'watched_at', 'bookmarked', 'hidden'].some(key => key in update.values)))
 })

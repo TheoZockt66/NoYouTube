@@ -69,6 +69,7 @@ function SubscriptionFlow({ categories, initialCategoryId, onSourceAdded, onCate
     const [selectedCategories, setSelectedCategories] = useState<string[]>(initialCategoryId ? [initialCategoryId] : [])
     const [extraCategories, setExtraCategories] = useState<Category[]>([])
     const [shortsSetting, setShortsSetting] = useState<ShortsSetting>('inherit')
+    const [titleFilter, setTitleFilter] = useState('')
     const [categoryForm, setCategoryForm] = useState(false)
     const [categoryName, setCategoryName] = useState('')
     const [creatingCategory, setCreatingCategory] = useState(false)
@@ -179,7 +180,7 @@ function SubscriptionFlow({ categories, initialCategoryId, onSourceAdded, onCate
         setError('')
         let saved: Awaited<ReturnType<typeof saveSubscription>> | undefined
         try {
-            saved = await saveSubscription(supabase, user.id, selected, chosenCategories.map(category => category.id), shortsSetting)
+            saved = await saveSubscription(supabase, user.id, selected, chosenCategories.map(category => category.id), shortsSetting, titleFilter)
             setProgress({ source: saved.source, status: saved.alreadySubscribed ? 'ready' : 'loading', alreadySubscribed: saved.alreadySubscribed })
             onSourceAdded()
         } catch (error) {
@@ -197,6 +198,7 @@ function SubscriptionFlow({ categories, initialCategoryId, onSourceAdded, onCate
         changeInput('')
         setSelectedCategories(initialCategoryId ? [initialCategoryId] : [])
         setShortsSetting('inherit')
+        setTitleFilter('')
         setCategoryForm(false)
         setCategoryName('')
         setCategoryError('')
@@ -208,7 +210,8 @@ function SubscriptionFlow({ categories, initialCategoryId, onSourceAdded, onCate
                 <Text c="dimmed">{progress.source.title}</Text></div></Group>
         {progress.status === 'loading' && <Group role="status" aria-live="polite"><Loader size="sm" color="gray" /><Text>Dein Abo ist gespeichert. Videos werden geladen.</Text></Group>}
         {progress.status === 'ready' && !progress.alreadySubscribed && <Text role="status" aria-live="polite">
-            {progress.videosNew ? `${progress.videosNew} neue Videos eingelesen.` : 'Deine Videoliste ist aktuell.'}</Text>}
+            {progress.videosNew ? `${progress.videosNew} ${progress.videosNew === 1 ? 'neues Video' : 'neue Videos'} eingelesen.`
+                : progress.source.title_filter ? 'Noch keine passenden Videos für deine Filter eingelesen.' : 'Deine Videoliste ist aktuell.'}</Text>}
         {progress.status === 'failed' && <Alert color="orange" role="alert" title="Dein Abo bleibt gespeichert">
             Die Videos konnten noch nicht geladen werden. Du kannst den Abruf erneut starten.
             <Button mt="sm" variant="light" color="orange" leftSection={<RefreshCw size={16} />}
@@ -270,6 +273,9 @@ function SubscriptionFlow({ categories, initialCategoryId, onSourceAdded, onCate
                             {categoryError && <Text c="red" role="alert" size="sm">{categoryError}</Text>}
                         </Stack></form>}
                 </Stack>
+                <TextInput label="Titelfilter (optional)" placeholder="20:00 Uhr" value={titleFilter} maxLength={200} disabled={saving}
+                    onChange={event => setTitleFilter(event.currentTarget.value)} styles={inputStyles}
+                    description="Nur Videos mit diesem Text im Titel werden importiert. Großschreibung und zusätzliche Leerzeichen spielen keine Rolle." />
                 <div className="subscription-shorts"><Text size="sm">{excludeShorts ? 'Shorts werden ausgeblendet.' : 'Shorts werden angezeigt.'}</Text>
                     <details><summary>Shorts Einstellungen</summary><Select mt="sm" label="Shorts für dieses Abo"
                         value={shortsSetting} onChange={value => { if (value) setShortsSetting(value as ShortsSetting) }} allowDeselect={false}

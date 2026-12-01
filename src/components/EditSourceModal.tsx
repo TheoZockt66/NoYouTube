@@ -6,6 +6,7 @@ import { TextInput, Button, Stack, Text, MultiSelect, Modal, Select } from '@man
 import { notifications } from '@mantine/notifications'
 import { useAuth } from './AuthProvider'
 import { shortsDetectionDescription } from '@/lib/shorts'
+import { normalizeTitleFilter } from '@/lib/title-filter'
 import { supabase, Source, Category } from '@/lib/supabase';
 
 interface EditSourceModalProps {
@@ -55,7 +56,7 @@ export function EditSourceModal({ opened, onClose, onSaved, source, categories }
         try {
             // Update title
             const { error: updateErr } = await supabase.rpc('save_source_settings', {
-                p_source_id: source.id, p_title: title.trim(), p_title_filter: titleFilter.trim() || null,
+                p_source_id: source.id, p_title: title.trim(), p_title_filter: normalizeTitleFilter(titleFilter) || null,
                 p_exclude_shorts: shortsSetting === 'inherit' ? null : shortsSetting === 'exclude',
                 p_category_ids: selectedCategories,
             })
@@ -64,10 +65,12 @@ export function EditSourceModal({ opened, onClose, onSaved, source, categories }
 
             const response = await fetch('/api/sync', {
                 method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token}` },
-                body: JSON.stringify({ sourceId: source.id }),
+                body: JSON.stringify({ sourceId: source.id, force: true }),
             }).catch(() => null)
-            if (!response?.ok) notifications.show({ color: 'orange', message: 'Der Kanal wurde gespeichert. Bitte aktualisiere den Feed erneut, um weitere Videos zu importieren.' })
+            const result = await response?.json().catch(() => null)
+            if (!response?.ok || result?.error) notifications.show({ color: 'orange', message: 'Der Kanal wurde gespeichert. Bitte aktualisiere den Feed erneut, um weitere Videos zu importieren.' })
 
+            window.dispatchEvent(new Event('noyoutube:feed-updated'))
             onSaved();
             onClose();
         } catch (err: any) {
@@ -109,10 +112,11 @@ export function EditSourceModal({ opened, onClose, onSaved, source, categories }
                 />
 
                 <TextInput
-                    label="Titel-Filter (optional)"
-                    placeholder="z.B. Podcast, News, Review..."
-                    description="Nur Videos mit diesem Text im Titel werden importiert"
+                    label="Titelfilter (optional)"
+                    placeholder="20:00 Uhr"
+                    description="Nur Videos mit diesem Text im Titel werden importiert und angezeigt. Großschreibung und zusätzliche Leerzeichen spielen keine Rolle. Leer lassen, um alle Titel zuzulassen."
                     value={titleFilter}
+                    maxLength={200}
                     onChange={(e) => setTitleFilter(e.currentTarget.value)}
                     styles={{
                         input: { backgroundColor: '#111', border: '1px solid rgba(255,255,255,0.1)', color: '#fff' },

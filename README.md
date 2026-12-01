@@ -25,6 +25,10 @@ Der Dialog öffnet sich auf dem Handy am unteren Bildschirmrand. Namen werden mi
 
 Ein Abo kann mehreren Kategorien zugeordnet werden. Neue Kategorien lassen sich im selben Dialog erstellen und werden sofort ausgewählt. Die Shorts Vorgabe wird aus den Kategorien übernommen und kann für das Abo angepasst werden. In einer geöffneten Kategorie führt „In dieser Kategorie abonnieren“ direkt zu diesem Ablauf.
 
+Ein optionaler Titelfilter kann schon vor dem Abonnieren gesetzt werden. Für die Tagesschau Hauptausgabe kann beispielsweise `20:00 Uhr` eingetragen werden. Nur Videos, deren Titel diesen Text enthält, werden importiert und im Feed, in der Kanalansicht, in der Suche, in Vorschlägen und in „Später ansehen“ angezeigt. Derselbe Filter gilt für Benachrichtigungen. Großschreibung, zusätzliche Leerzeichen und geschützte Leerzeichen werden beim Vergleich vereinheitlicht. Ein leerer Filter lässt alle Titel zu. Der Filter ist ein zusammenhängender Text, keine Liste von Alternativen.
+
+Eine spätere Änderung gilt sofort auch für vorhandene Einträge. Diese bleiben samt Notizen, Gesehen Markierungen und gespeicherten Zuständen erhalten und werden nach Entfernen des Filters wieder angezeigt. Beim Aktualisieren werden geänderte YouTube Titel übernommen. Der Abruf bleibt auf die unter „Aktualisierung und Suche“ beschriebenen verfügbaren Einträge begrenzt.
+
 Das Speichern des Abos und der erste Videoabruf werden getrennt angezeigt. Bei einem fehlgeschlagenen Abruf bleibt das Abo erhalten. „Videos erneut laden“ wiederholt ausschließlich den Abruf. Bereits vorhandene Abos werden erkannt und können direkt geöffnet werden. Nach dem Abonnieren führen Schaltflächen zu den Kanalvideos oder zum Feed. Der Dialog kann anschließend für einen weiteren Kanal verwendet werden.
 
 ## Reaktivierung

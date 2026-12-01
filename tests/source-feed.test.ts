@@ -21,7 +21,8 @@ const video = (id: string, sourceIndex: number, extra = {}) => ({
     published_at: '2026-11-30T12:00:00Z', hidden: false, watched: false, watched_at: null, bookmarked: false, ...extra,
 })
 
-function database(context: TestContext) {
+function database(context: TestContext, titleFilter: string | null = null) {
+    const sourceRows = sources.map(source => ({ ...source, title_filter: source.id === channelId ? titleFilter : null }))
     const previousUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
     const previousKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
     process.env.NEXT_PUBLIC_SUPABASE_URL = 'http://noyoutube.test'
@@ -34,13 +35,16 @@ function database(context: TestContext) {
     })
     const videos = [video('Video eins', 0), video('Video zwei', 0, { bookmarked: true }), video('Kurz #shorts', 0, { duration: 'PT45S' }),
         video('Video eins', 1), video('Nur in der Playlist', 1), video('Privates Video', 2)]
+        .map(row => ({ ...row, source: sourceRows.find(source => source.id === row.source_id)! }))
 
     context.mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
         const url = new URL(input instanceof Request ? input.url : String(input))
         const json = (value: unknown) => new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json' } })
         if (url.pathname === '/auth/v1/user') return json({ id: userId, aud: 'authenticated', role: 'authenticated' })
         const table = url.pathname.split('/').pop()
-        const data = table === 'sources' ? sources : table === 'categories' ? [category] : table === 'video_items' ? videos : null
+        const selectedVideos = videos.map(row => ({ ...row, source: { ...row.source,
+            title_filter: url.searchParams.get('select')?.includes('title_filter') ? row.source.title_filter : undefined } }))
+        const data = table === 'sources' ? sourceRows : table === 'categories' ? [category] : table === 'video_items' ? selectedVideos : null
         assert.ok(data, `Unexpected database request: ${url.pathname}`)
         const filtered = data.filter(row => [...url.searchParams].every(([key, value]) => {
             if (!value.startsWith('eq.')) return true
@@ -55,6 +59,7 @@ function database(context: TestContext) {
         const limit = Number(url.searchParams.get('limit') || filtered.length)
         return json(filtered.slice(offset, offset + limit))
     })
+    return { sources: sourceRows, videos }
 }
 
 const request = (query: string) => new NextRequest(`http://localhost/api/feed?${query}`, {
@@ -110,4 +115,32 @@ test('foreign, unknown and malformed subscription IDs never expose source detail
         assert.equal((await GET(request(`sourceId=${sourceId}`))).status, 400)
     }
     assert.equal((await GET(new NextRequest(`http://localhost/api/feed?sourceId=${channelId}`))).status, 401)
+})
+
+test('changing a title rule immediately filters old imports in channel views, search, watch later and suggestions', async context => {
+    const db = database(context, '  VIDEO   ZWEI  ')
+    Object.assign(db.videos[0], { watched: true, watched_at: '2026-11-30T12:15:00Z', bookmarked: true })
+    const page = await (await GET(request(`sourceId=${channelId}&limit=1`))).json()
+    assert.equal(page.total, 1)
+    assert.equal(page.hasMore, false)
+    assert.equal(page.videos[0].title, 'Video zwei')
+    for (const query of ['bookmarked=true', 'sort=random&seed=title-rule']) {
+        const result = await (await GET(request(`sourceId=${channelId}&${query}`))).json()
+        assert.deepEqual(result.videos.map((item: { title: string }) => item.title), ['Video zwei'])
+    }
+    const search = await (await GET(request(`sourceId=${channelId}&q=eins`))).json()
+    assert.equal(search.total, 0)
+    db.sources[0].title_filter = null
+    const restored = await (await GET(request(`sourceId=${channelId}`))).json()
+    const saved = restored.videos.find((item: { title: string }) => item.title === 'Video eins')
+    assert.equal(saved.watched, true)
+    assert.equal(saved.bookmarked, true)
+    assert.equal(saved.watched_at, '2026-11-30T12:15:00Z')
+})
+
+test('a channels title rule does not hide matching copies imported through another subscription', async context => {
+    database(context, 'Video zwei')
+    const all = await (await GET(request('limit=100'))).json()
+    assert.equal(all.videos.find((item: { title: string }) => item.title === 'Video eins').source_id, playlistId)
+    assert.ok(all.videos.some((item: { title: string }) => item.title === 'Video zwei'))
 })

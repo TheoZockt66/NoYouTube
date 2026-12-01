@@ -183,6 +183,7 @@ export function VideoFeed({ sourceId }: { sourceId?: string }) {
             {source.description && <Text size="sm" c="dimmed" className="source-profile__description">{source.description}</Text>}
             <Group gap="xs">
                 {source.categories?.map(category => <Badge key={category.id} variant="light" color={category.color}>{category.name}</Badge>)}
+                {source.title_filter && <Badge variant="light" color="orange">Titelfilter: {source.title_filter}</Badge>}
                 <Badge variant="light" color="gray">{source.exclude_shorts === null ? 'Shorts nach Kategorie'
                     : source.exclude_shorts ? 'Ohne Shorts' : 'Mit Shorts'}</Badge>
                 <Button size="xs" variant="subtle" color="gray" leftSection={<Edit2 size={14} />}
@@ -243,7 +244,7 @@ export function VideoFeed({ sourceId }: { sourceId?: string }) {
                 </div>)}</Stack>}
         {hasMore && <Button variant="subtle" color="gray" loading={loading} onClick={() => { void loadFeed(page + 1, true) }}>Mehr laden</Button>}
     </Stack></Container>
-        {source && <EditSourceModal key={source.id} source={source} opened={editingSource}
+        {source && editingSource && <EditSourceModal key={source.id} source={source} opened={editingSource}
             onClose={() => setEditingSource(false)} onSaved={() => setRevision(previous => previous + 1)} categories={categories} />}
         {!sourceId && <AddSourceModal opened={subscribing} onClose={() => setSubscribing(false)} categories={categories}
             initialCategoryId={activeCategory !== 'all' ? activeCategory : undefined}

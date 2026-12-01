@@ -55,18 +55,21 @@ function database(context: TestContext, options: { assignmentFails?: boolean, ro
 
 test('subscribing saves the selected categories and inherited Shorts preference for the authenticated owner', async context => {
     const db = database(context)
-    const saved = await saveSubscription(db.client, userId, candidate, [categoryId, categoryId], 'inherit')
+    const saved = await saveSubscription(db.client, userId, candidate, [categoryId, categoryId], 'inherit', ' 20:00\u00a0  Uhr ')
     assert.equal(saved.source.id, sourceId)
     assert.equal(saved.alreadySubscribed, false)
     const row = db.rows().find(row => row.id === sourceId)!
     assert.equal(row.user_id, userId)
     assert.equal(row.exclude_shorts, null)
     assert.equal(row.uploads_playlist_id, candidate.uploadsPlaylistId)
+    assert.equal(row.title_filter, '20:00 Uhr')
+    assert.equal(saved.source.title_filter, '20:00 Uhr')
     assert.deepEqual(db.links, [{ source_id: sourceId, category_id: categoryId }])
     const repeated = await saveSubscription(db.client, userId, candidate, ['different-category'], 'include')
     assert.equal(repeated.alreadySubscribed, true)
     assert.equal(db.writes.filter(write => write.table === 'sources').length, 1)
     assert.equal(db.rows().find(row => row.id === sourceId)?.exclude_shorts, null)
+    assert.equal(db.rows().find(row => row.id === sourceId)?.title_filter, '20:00 Uhr')
     assert.deepEqual(db.links, [{ source_id: sourceId, category_id: categoryId }])
 })
 

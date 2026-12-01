@@ -1,6 +1,7 @@
 import { sendNotification } from 'web-push'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { isLikelyShort, shouldExcludeShorts } from './shorts'
+import { matchesTitleFilter } from './title-filter'
 
 export function pushConfigured() {
     return !!(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY && process.env.VAPID_SUBJECT)
@@ -16,7 +17,7 @@ interface SubscriptionRow {
     last_notified_at: string
 }
 
-export async function deliverNotifications(client: SupabaseClient, userId: string) {
+export async function deliverNotifications(client: SupabaseClient, userId: string, notify: typeof sendNotification = sendNotification) {
     if (!pushConfigured()) return
     const { data, error } = await client.from('push_subscriptions').select('*').eq('user_id', userId)
     if (error) throw error
@@ -32,14 +33,15 @@ export async function deliverNotifications(client: SupabaseClient, userId: strin
         let offset = 0
         while (true) {
             const { data: rows, error: videoError } = await client.from('video_items')
-                .select('video_id, title, duration, source:sources!inner(active, exclude_shorts, source_categories(category_id))')
+                .select('video_id, title, duration, source:sources!inner(active, title_filter, exclude_shorts, source_categories(category_id))')
                 .eq('user_id', userId).eq('hidden', false).eq('source.active', true)
                 .gt('created_at', subscription.last_notified_at).lte('created_at', cutoff)
                 .gt('published_at', subscription.created_at).order('created_at').order('id')
                 .range(offset, offset + 999)
             if (videoError) throw videoError
             for (const row of rows || []) {
-                const source = row.source as unknown as { exclude_shorts: boolean | null, source_categories: { category_id: string }[] }
+                const source = row.source as unknown as { title_filter: string | null, exclude_shorts: boolean | null, source_categories: { category_id: string }[] }
+                if (!matchesTitleFilter(row.title, source.title_filter)) continue
                 const relevant = source.source_categories.map(link => categories.get(link.category_id))
                     .filter(category => category && subscription.category_ids.includes(category.id)) as { id: string, name: string, exclude_shorts: boolean }[]
                 const allowed = relevant.filter(category =>
@@ -55,7 +57,7 @@ export async function deliverNotifications(client: SupabaseClient, userId: strin
         }
         if (matches.size) {
             try {
-                await sendNotification({ endpoint: subscription.endpoint, keys: {
+                await notify({ endpoint: subscription.endpoint, keys: {
                     p256dh: subscription.p256dh, auth: subscription.auth,
                 } }, JSON.stringify({
                     title: 'Neue Videos in deinen Kategorien',

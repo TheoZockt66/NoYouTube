@@ -3,6 +3,7 @@ import type { Source } from './supabase'
 import { fetchChannelRSS, fetchAllPlaylistItems, fetchVideoDurations } from './youtube-api'
 import { isLikelyShort, shouldExcludeShorts } from './shorts'
 import { mergeVideoState, type VideoState } from './video-state'
+import { matchesTitleFilter, normalizeTitleFilter } from './title-filter'
 
 export async function syncSource(client: SupabaseClient, source: Source, force = false) {
     const { data: log } = await client.from('sync_logs').insert({
@@ -20,7 +21,7 @@ export async function syncSource(client: SupabaseClient, source: Source, force =
         const excludeShorts = shouldExcludeShorts(source, categories)
         const durations = await fetchVideoDurations(fetched.map(video => video.videoId))
         const videos = fetched.filter(video =>
-            (!source.title_filter || video.title.toLocaleLowerCase().includes(source.title_filter.toLocaleLowerCase()))
+            matchesTitleFilter(video.title, source.title_filter)
             && (!excludeShorts || !isLikelyShort({ title: video.title, duration: durations.get(video.videoId) }))
         )
         let inserted = 0
@@ -52,10 +53,12 @@ export async function syncSource(client: SupabaseClient, source: Source, force =
             inserted = data?.length || 0
         }
 
-        // Refresh known durations too, so old imports obey the current Shorts setting.
-        for (const [videoId, duration] of durations) {
-            const { error } = await client.from('video_items').update({ duration })
-                .eq('user_id', source.user_id).eq('source_id', source.id).eq('video_id', videoId)
+        // Refresh titles on existing rows without changing saved viewing state.
+        for (const video of fetched) {
+            const duration = durations.get(video.videoId)
+            if (!duration && !normalizeTitleFilter(source.title_filter)) continue
+            const { error } = await client.from('video_items').update({ title: video.title, ...(duration ? { duration } : {}) })
+                .eq('user_id', source.user_id).eq('source_id', source.id).eq('video_id', video.videoId)
             if (error) throw error
         }
         const latest = fetched.reduce<string | null>((date, video) =>

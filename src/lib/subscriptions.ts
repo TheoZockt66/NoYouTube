@@ -1,14 +1,15 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { SourceCandidate } from './source-discovery'
 import type { Source } from './supabase'
+import { normalizeTitleFilter } from './title-filter'
 
-export type SavedSubscription = Pick<Source, 'id' | 'title' | 'type'>
+export type SavedSubscription = Pick<Source, 'id' | 'title' | 'type' | 'title_filter'>
 export type ShortsSetting = 'inherit' | 'exclude' | 'include'
 
 export async function saveSubscription(client: SupabaseClient, userId: string, candidate: SourceCandidate,
-    categoryIds: string[], shorts: ShortsSetting) {
+    categoryIds: string[], shorts: ShortsSetting, titleFilter = '') {
     const existing = async () => {
-        const { data, error } = await client.from('sources').select('id, title, type')
+        const { data, error } = await client.from('sources').select('id, title, type, title_filter')
             .eq('user_id', userId).eq('external_id', candidate.externalId).maybeSingle()
         if (error) throw new Error('Deine Abos konnten nicht geprüft werden. Bitte versuche es erneut.')
         return data as SavedSubscription | null
@@ -19,8 +20,9 @@ export async function saveSubscription(client: SupabaseClient, userId: string, c
         user_id: userId, type: candidate.type, external_id: candidate.externalId, title: candidate.title,
         description: candidate.description || null, thumbnail_url: candidate.thumbnailUrl || null,
         uploads_playlist_id: candidate.uploadsPlaylistId || null,
+        title_filter: normalizeTitleFilter(titleFilter) || null,
         exclude_shorts: shorts === 'inherit' ? null : shorts === 'exclude', active: true,
-    }).select('id, title, type').single()
+    }).select('id, title, type, title_filter').single()
     if (error) {
         if (error.code === '23505') {
             const duplicate = await existing()
