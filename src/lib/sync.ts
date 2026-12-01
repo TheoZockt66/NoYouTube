@@ -1,9 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Source } from './supabase'
-import { fetchChannelRSS, fetchAllPlaylistItems, fetchVideoDurations } from './youtube-api'
+import { fetchSourceVideos, fetchVideoDurations } from './youtube-api'
 import { isLikelyShort, shouldExcludeShorts } from './shorts'
 import { mergeVideoState, type VideoState } from './video-state'
-import { matchesTitleFilter, parseTitleFilters } from './title-filter'
+import { matchesTitleFilter } from './title-filter'
 
 export async function syncSource(client: SupabaseClient, source: Source, force = false) {
     const { data: log } = await client.from('sync_logs').insert({
@@ -11,9 +11,7 @@ export async function syncSource(client: SupabaseClient, source: Source, force =
     }).select('id').single()
 
     try {
-        const fetched = source.type === 'channel'
-            ? await fetchChannelRSS(source.external_id, force)
-            : await fetchAllPlaylistItems(source.external_id, force)
+        const fetched = await fetchSourceVideos(source, force)
         const { data: links, error: categoryError } = await client.from('source_categories')
             .select('category:categories!inner(id, exclude_shorts)').eq('source_id', source.id)
         if (categoryError) throw categoryError
@@ -25,23 +23,29 @@ export async function syncSource(client: SupabaseClient, source: Source, force =
             && (!excludeShorts || !isLikelyShort({ title: video.title, duration: durations.get(video.videoId) }))
         )
         let inserted = 0
-        if (videos.length) {
-            const known = new Map<string, VideoState>()
-            const ids = [...new Set(videos.map(video => video.videoId))]
+        const known = new Map<string, VideoState>()
+        const existing = new Map<string, { title: string, duration: string | null }>()
+        if (fetched.length) {
+            const ids = [...new Set(fetched.map(video => video.videoId))]
             let start = 0
             while (start < ids.length) {
                 let offset = 0
                 while (true) {
-                    const { data, error } = await client.from('video_items').select('video_id, watched, watched_at, bookmarked, hidden')
+                    const { data, error } = await client.from('video_items').select('video_id, source_id, title, duration, watched, watched_at, bookmarked, hidden')
                         .eq('user_id', source.user_id).in('video_id', ids.slice(start, start + 100)).order('id').range(offset, offset + 499)
                     if (error) throw error
-                    for (const row of data || []) known.set(row.video_id, mergeVideoState(known.get(row.video_id) || {}, row))
+                    for (const row of data || []) {
+                        known.set(row.video_id, mergeVideoState(known.get(row.video_id) || {}, row))
+                        if (row.source_id === source.id) existing.set(row.video_id, { title: row.title, duration: row.duration })
+                    }
                     if (data.length < 500) break
                     offset += 500
                 }
                 start += 100
             }
-            const { data, error } = await client.from('video_items').upsert(videos.map(video => ({
+        }
+        for (let start = 0; start < videos.length; start += 100) {
+            const { data, error } = await client.from('video_items').upsert(videos.slice(start, start + 100).map(video => ({
                 user_id: source.user_id, source_id: source.id, video_id: video.videoId,
                 title: video.title, description: video.description, channel_title: video.channelTitle,
                 channel_id: video.channelId, published_at: video.publishedAt,
@@ -50,13 +54,14 @@ export async function syncSource(client: SupabaseClient, source: Source, force =
                 ...known.get(video.videoId),
             })), { onConflict: 'user_id,video_id,source_id', ignoreDuplicates: true }).select('id')
             if (error) throw error
-            inserted = data?.length || 0
+            inserted += data?.length || 0
         }
 
         // Refresh titles on existing rows without changing saved viewing state.
         for (const video of fetched) {
             const duration = durations.get(video.videoId)
-            if (!duration && !parseTitleFilters(source.title_filter).length) continue
+            const previous = existing.get(video.videoId)
+            if (!previous || previous.title === video.title && (!duration || previous.duration === duration)) continue
             const { error } = await client.from('video_items').update({ title: video.title, ...(duration ? { duration } : {}) })
                 .eq('user_id', source.user_id).eq('source_id', source.id).eq('video_id', video.videoId)
             if (error) throw error

@@ -12,6 +12,8 @@ import { shouldExcludeShorts, shortsDetectionDescription } from '@/lib/shorts'
 import type { SourceCandidate } from '@/lib/source-discovery'
 import { loadSubscriptionVideos, saveSubscription, type SavedSubscription, type ShortsSetting } from '@/lib/subscriptions'
 import { TitleFiltersInput } from '@/components/TitleFiltersInput'
+import { ImportLimitInput } from '@/components/ImportLimitInput'
+import { getImportLimit } from '@/lib/import-limit'
 
 interface AddSourceModalProps {
     opened: boolean
@@ -71,6 +73,7 @@ function SubscriptionFlow({ categories, initialCategoryId, onSourceAdded, onCate
     const [extraCategories, setExtraCategories] = useState<Category[]>([])
     const [shortsSetting, setShortsSetting] = useState<ShortsSetting>('inherit')
     const [titleFilters, setTitleFilters] = useState<string[]>([])
+    const [importLimit, setImportLimit] = useState<number | null | undefined>(undefined)
     const [categoryForm, setCategoryForm] = useState(false)
     const [categoryName, setCategoryName] = useState('')
     const [creatingCategory, setCreatingCategory] = useState(false)
@@ -181,7 +184,7 @@ function SubscriptionFlow({ categories, initialCategoryId, onSourceAdded, onCate
         setError('')
         let saved: Awaited<ReturnType<typeof saveSubscription>> | undefined
         try {
-            saved = await saveSubscription(supabase, user.id, selected, chosenCategories.map(category => category.id), shortsSetting, titleFilters)
+            saved = await saveSubscription(supabase, user.id, selected, chosenCategories.map(category => category.id), shortsSetting, titleFilters, importLimit)
             setProgress({ source: saved.source, status: saved.alreadySubscribed ? 'ready' : 'loading', alreadySubscribed: saved.alreadySubscribed })
             onSourceAdded()
         } catch (error) {
@@ -200,6 +203,7 @@ function SubscriptionFlow({ categories, initialCategoryId, onSourceAdded, onCate
         setSelectedCategories(initialCategoryId ? [initialCategoryId] : [])
         setShortsSetting('inherit')
         setTitleFilters([])
+        setImportLimit(undefined)
         setCategoryForm(false)
         setCategoryName('')
         setCategoryError('')
@@ -274,6 +278,8 @@ function SubscriptionFlow({ categories, initialCategoryId, onSourceAdded, onCate
                             {categoryError && <Text c="red" role="alert" size="sm">{categoryError}</Text>}
                         </Stack></form>}
                 </Stack>
+                <ImportLimitInput type={selected.type} value={getImportLimit({ type: selected.type, import_limit: importLimit })}
+                    onChange={setImportLimit} disabled={saving} />
                 <TitleFiltersInput value={titleFilters} onChange={setTitleFilters} disabled={saving} />
                 <div className="subscription-shorts"><Text size="sm">{excludeShorts ? 'Shorts werden ausgeblendet.' : 'Shorts werden angezeigt.'}</Text>
                     <details><summary>Shorts Einstellungen</summary><Select mt="sm" label="Shorts für dieses Abo"

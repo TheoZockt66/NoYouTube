@@ -1,6 +1,9 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
 // YouTube Data API v3 helper (server-side)
 
+import type { Source } from './supabase'
+import { getImportLimit, isImportLimit } from './import-limit'
+
 const YOUTUBE_API_KEY = process.env.YOUTUBE_API_KEY || '';
 const YOUTUBE_API_BASE = 'https://www.googleapis.com/youtube/v3';
 
@@ -238,14 +241,15 @@ export async function resolvePlaylist(playlistId: string): Promise<YouTubePlayli
 export async function fetchPlaylistItems(
     playlistId: string,
     maxResults: number = 20,
-    pageToken?: string
+    pageToken?: string,
+    force = false
 ): Promise<{ videos: YouTubeVideoInfo[]; nextPageToken?: string }> {
     if (!YOUTUBE_API_KEY) return { videos: [] };
 
-    let url = `${YOUTUBE_API_BASE}/playlistItems?part=snippet&playlistId=${playlistId}&maxResults=${maxResults}&key=${YOUTUBE_API_KEY}`;
-    if (pageToken) url += `&pageToken=${pageToken}`;
+    let url = `${YOUTUBE_API_BASE}/playlistItems?part=snippet,contentDetails&playlistId=${encodeURIComponent(playlistId)}&maxResults=${maxResults}&key=${YOUTUBE_API_KEY}`;
+    if (pageToken) url += `&pageToken=${encodeURIComponent(pageToken)}`;
 
-    const res = await fetch(url, { signal: AbortSignal.timeout(15000) })
+    const res = await fetch(url, { ...(force ? { cache: 'no-store' as const } : { next: { revalidate: 300 } }), signal: AbortSignal.timeout(15000) })
     if (!res.ok) throw new Error(`API fetch failed: ${res.status}`);
 
     const data = await res.json();
@@ -254,13 +258,14 @@ export async function fetchPlaylistItems(
         const snippet = item.snippet as Record<string, unknown>;
         const resourceId = snippet.resourceId as Record<string, string>;
         const thumbnails = snippet.thumbnails as Record<string, Record<string, string>>;
+        const contentDetails = item.contentDetails as { videoPublishedAt?: string } | undefined
         return {
             videoId: resourceId.videoId,
             title: snippet.title as string,
             description: (snippet.description as string) || '',
-            channelTitle: (snippet.channelTitle as string) || '',
-            channelId: (snippet.channelId as string) || '',
-            publishedAt: snippet.publishedAt as string,
+            channelTitle: (snippet.videoOwnerChannelTitle as string) || (snippet.channelTitle as string) || '',
+            channelId: (snippet.videoOwnerChannelId as string) || (snippet.channelId as string) || '',
+            publishedAt: contentDetails?.videoPublishedAt || snippet.publishedAt as string,
             thumbnailUrl: thumbnails?.default?.url || '',
             thumbnailMediumUrl: thumbnails?.medium?.url || '',
             thumbnailHighUrl: thumbnails?.high?.url || '',
@@ -274,29 +279,51 @@ export async function fetchPlaylistItems(
 }
 
 /**
- * Fetch ALL videos from a playlist by paginating through all pages.
- * Falls back to RSS (max 15) if no API key or if API key is invalid/exhausted.
+ * Fetch a playlist up to its configured limit, or all entries for an unlimited playlist.
+ * Larger requested imports fail explicitly instead of silently falling back to 15 RSS entries.
  */
-export async function fetchAllPlaylistItems(playlistId: string, force = false): Promise<YouTubeVideoInfo[]> {
-    if (!YOUTUBE_API_KEY || YOUTUBE_API_KEY.trim() === '') {
-        // Fallback to RSS (max 15 items)
-        return fetchPlaylistRSS(playlistId, force)
+export async function fetchAllPlaylistItems(playlistId: string, force = false, limit: number | null = null): Promise<YouTubeVideoInfo[]> {
+    if (!isImportLimit(limit)) throw new Error('Ungültiger Importumfang.')
+    const fallback = async () => {
+        const videos = await fetchPlaylistRSS(playlistId, force)
+        return limit === null ? videos : videos.slice(0, limit)
+    }
+    if (!YOUTUBE_API_KEY.trim() || YOUTUBE_API_KEY === 'your-youtube-api-key') {
+        if (limit !== null && limit > 15) throw new Error('Für diesen Importumfang muss die YouTube Schnittstelle auf dem Server eingerichtet sein.')
+        return fallback()
     }
 
     try {
         const allVideos: YouTubeVideoInfo[] = [];
         let pageToken: string | undefined;
+        const seenTokens = new Set<string>()
 
         do {
-            const result = await fetchPlaylistItems(playlistId, 50, pageToken);
+            const result = await fetchPlaylistItems(playlistId, Math.min(50, limit === null ? 50 : limit - allVideos.length), pageToken, force);
             allVideos.push(...result.videos);
             pageToken = result.nextPageToken;
-        } while (pageToken);
+            if (pageToken && seenTokens.has(pageToken)) throw new Error('YouTube hat eine ungültige Seiteneinteilung geliefert.')
+            if (pageToken) seenTokens.add(pageToken)
+        } while (pageToken && (limit === null || allVideos.length < limit));
 
-        return allVideos;
+        return limit === null ? allVideos : allVideos.slice(0, limit)
     } catch (error) {
+        if (limit !== null && limit > 15) throw new Error('Der gewählte Importumfang konnte bei YouTube nicht vollständig abgerufen werden. Bitte aktualisiere das Abo später erneut.')
         console.warn('YouTube API fetch failed (invalid key or quota exceeded). Falling back to RSS feed.', error);
-        // Fallback to RSS if the API request fails
-        return fetchPlaylistRSS(playlistId, force)
+        return fallback()
     }
+}
+
+export async function fetchSourceVideos(source: Pick<Source, 'type' | 'external_id' | 'uploads_playlist_id' | 'import_limit'>,
+    force = false): Promise<YouTubeVideoInfo[]> {
+    const limit = getImportLimit(source)
+    if (!isImportLimit(limit)) throw new Error('Ungültiger Importumfang.')
+    if (source.type === 'channel' && limit === 15) return (await fetchChannelRSS(source.external_id, force)).slice(0, 15)
+    if (source.type === 'playlist') return fetchAllPlaylistItems(source.external_id, force, limit)
+    if (!YOUTUBE_API_KEY.trim() || YOUTUBE_API_KEY === 'your-youtube-api-key') {
+        throw new Error('Für diesen Importumfang muss die YouTube Schnittstelle auf dem Server eingerichtet sein.')
+    }
+    const playlistId = source.uploads_playlist_id || (await resolveChannel(source.external_id))?.uploadsPlaylistId
+    if (!playlistId) throw new Error('Die Videoliste dieses Kanals konnte nicht ermittelt werden. Bitte aktualisiere das Abo erneut.')
+    return fetchAllPlaylistItems(playlistId, force, limit)
 }

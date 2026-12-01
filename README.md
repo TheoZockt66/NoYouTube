@@ -29,6 +29,10 @@ Mehrere optionale Titelfilter können schon vor dem Abonnieren und später unter
 
 Vorhandene einzelne Filter bleiben erhalten. Die Filter werden als einzelne Zeilen im bestehenden Textfeld `sources.title_filter` gespeichert. Eine zusätzliche Datenbankänderung ist dafür nicht nötig.
 
+Unter „Importumfang“ lässt sich pro Abo auswählen, wie viele Veröffentlichungen geprüft werden: 15, 50, 100, 250, 500 oder 1000. Diese Auswahl ist schon beim Abonnieren und später unter „Abo bearbeiten“ verfügbar. Bei Kanälen werden die neuesten Veröffentlichungen aus diesem Umfang geprüft, danach greifen Titelfilter und Shortsfilter. 100 Veröffentlichungen mit dem Filter `20:00 Uhr` bedeuten daher höchstens 100 geprüfte Veröffentlichungen, aus denen die passenden Ausgaben übernommen werden. Beim Vergrößern des Umfangs werden beim anschließenden Aktualisieren ältere Videos nachgeladen. Eine Verkleinerung entfernt keine bereits gespeicherten Videos.
+
+Bei Playlists gilt die Reihenfolge der Playlist. Zusätzlich steht „Gesamte Playlist“ zur Verfügung. Vorhandene Kanäle behalten zunächst den bisherigen Umfang von 15 Veröffentlichungen, vorhandene Playlists den vollständigen Import. Die Auswahl wird im neuen Feld `sources.import_limit` gespeichert. Dafür muss das aktuelle `supabase-upgrade.sql` oder, nach den bisherigen Updates, die einzelne Migration `supabase/migrations/20261201055202_subscription_import_limit.sql` ausgeführt werden.
+
 Eine spätere Änderung gilt sofort auch für vorhandene Einträge. Diese bleiben samt Notizen, Gesehen Markierungen und gespeicherten Zuständen erhalten und werden nach Entfernen des Filters wieder angezeigt. Beim Aktualisieren werden geänderte YouTube Titel übernommen. Der Abruf bleibt auf die unter „Aktualisierung und Suche“ beschriebenen verfügbaren Einträge begrenzt.
 
 Das Speichern des Abos und der erste Videoabruf werden getrennt angezeigt. Bei einem fehlgeschlagenen Abruf bleibt das Abo erhalten. „Videos erneut laden“ wiederholt ausschließlich den Abruf. Bereits vorhandene Abos werden erkannt und können direkt geöffnet werden. Nach dem Abonnieren führen Schaltflächen zu den Kanalvideos oder zum Feed. Der Dialog kann anschließend für einen weiteren Kanal verwendet werden.
@@ -68,7 +72,9 @@ Automatische Aktualisierung bei vollständig geschlossener Anwendung benötigt w
 
 Der Feed entfernt Duplikate vor der Seiteneinteilung. Zustände werden für alle Kopien desselben Videos im jeweiligen Konto gespeichert. Die Suche berücksichtigt alle bereits importierten passenden Videos, auch auf späteren Seiten.
 
-Kanäle verwenden den RSS Feed, der gewöhnlich nur die letzten 15 Einträge enthält. Nach einer längeren Pause kann damit kein vollständiges Archiv wiederhergestellt werden. Playlists können mit einem gültigen YouTube API Schlüssel vollständig eingelesen werden. Eine Suche im gesamten historischen Kanalarchiv ist nicht implementiert.
+Kanäle mit dem Importumfang 15 verwenden weiterhin den RSS Feed. Für größere Umfänge liest die Anwendung die zugehörige Uploads Playlist über die YouTube API in Seiten mit höchstens 50 Einträgen ein und beendet den Abruf am gewählten Limit oder am Ende des verfügbaren Archivs. Falls die Uploads Playlist bei einem älteren Abo noch fehlt, wird sie zuerst aus den Kanalinformationen ermittelt. Ein fehlgeschlagener größerer Abruf wird als Fehler gemeldet und nicht durch einen unvollständigen RSS Abruf ersetzt. Bereits gespeicherte Videos und die Einstellung bleiben erhalten. „Aktualisieren“ wiederholt den Import. Der Ablauf folgt der [offiziellen YouTube Dokumentation](https://developers.google.com/youtube/data/guides/implementation/videos).
+
+Playlists können mit einem gültigen YouTube API Schlüssel vollständig oder bis zum gewählten Limit eingelesen werden. Beim bisherigen vollständigen Playlistimport bleibt der RSS Ersatz bei fehlender oder nicht erreichbarer API erhalten. Die Suche umfasst weiterhin die tatsächlich importierten Videos. Ein unbegrenzter Import des gesamten Kanalarchivs ist nicht verfügbar.
 
 Für eine korrekte Seiteneinteilung werden die passenden Einträge in Datenbankblöcken eingelesen und anschließend dedupliziert. Für sehr große Archive sollte dieser Schritt später in eine Datenbankabfrage mit serverseitiger Deduplizierung verlegt werden.
 

@@ -19,6 +19,7 @@ import { watchedState } from '@/lib/video-state'
 import { EditSourceModal } from '@/components/EditSourceModal'
 import { AddSourceModal } from '@/components/AddSourceModal'
 import { parseTitleFilters } from '@/lib/title-filter'
+import { importLimitLabel } from '@/lib/import-limit'
 
 function suggestionSeed() {
     return `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`
@@ -184,6 +185,8 @@ export function VideoFeed({ sourceId }: { sourceId?: string }) {
             {source.description && <Text size="sm" c="dimmed" className="source-profile__description">{source.description}</Text>}
             <Group gap="xs">
                 {source.categories?.map(category => <Badge key={category.id} variant="light" color={category.color}>{category.name}</Badge>)}
+                <Badge variant="light" color="gray" style={{ maxWidth: '100%' }}
+                    title={`Importumfang: ${importLimitLabel(source)}`}>Import: {importLimitLabel(source)}</Badge>
                 {parseTitleFilters(source.title_filter).map(filter => <Badge key={filter} variant="light" color="orange"
                     title={`Titelfilter: ${filter}`} style={{ maxWidth: '100%' }}>Titelfilter: {filter}</Badge>)}
                 <Badge variant="light" color="gray">{source.exclude_shorts === null ? 'Shorts nach Kategorie'

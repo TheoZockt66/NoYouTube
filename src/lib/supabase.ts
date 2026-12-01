@@ -25,6 +25,7 @@ export type SourceType = 'channel' | 'playlist';
 
 export interface Source {
     exclude_shorts: boolean | null
+    import_limit: number | null
     id: string;
     user_id: string;
     type: SourceType;

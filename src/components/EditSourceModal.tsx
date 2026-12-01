@@ -8,6 +8,8 @@ import { useAuth } from './AuthProvider'
 import { shortsDetectionDescription } from '@/lib/shorts'
 import { parseTitleFilters, serializeTitleFilters } from '@/lib/title-filter'
 import { TitleFiltersInput } from './TitleFiltersInput'
+import { ImportLimitInput } from './ImportLimitInput'
+import { getImportLimit } from '@/lib/import-limit'
 import { supabase, Source, Category } from '@/lib/supabase';
 
 interface EditSourceModalProps {
@@ -24,6 +26,7 @@ export function EditSourceModal({ opened, onClose, onSaved, source, categories }
     const [assignmentsLoaded, setAssignmentsLoaded] = useState(false)
     const [title, setTitle] = useState(source?.title || '')
     const [titleFilters, setTitleFilters] = useState(() => parseTitleFilters(source?.title_filter))
+    const [importLimit, setImportLimit] = useState(() => source ? getImportLimit(source) : 15)
     const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
@@ -56,13 +59,19 @@ export function EditSourceModal({ opened, onClose, onSaved, source, categories }
 
         try {
             // Update title
-            const { error: updateErr } = await supabase.rpc('save_source_settings', {
+            const { error: updateErr } = await supabase.rpc('save_source_settings_with_import', {
                 p_source_id: source.id, p_title: title.trim(), p_title_filter: serializeTitleFilters(titleFilters),
                 p_exclude_shorts: shortsSetting === 'inherit' ? null : shortsSetting === 'exclude',
                 p_category_ids: selectedCategories,
+                p_import_limit: importLimit,
             })
 
-            if (updateErr) throw updateErr;
+            if (updateErr) {
+                if (['PGRST202', '42703'].includes(updateErr.code)) {
+                    throw new Error('Für den Importumfang fehlt noch das Datenbankupdate. Bitte führe das vorbereitete SQL Skript aus.')
+                }
+                throw updateErr
+            }
 
             const response = await fetch('/api/sync', {
                 method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token}` },
@@ -112,6 +121,7 @@ export function EditSourceModal({ opened, onClose, onSaved, source, categories }
                     }}
                 />
 
+                {source && <ImportLimitInput type={source.type} value={importLimit} onChange={setImportLimit} disabled={loading} />}
                 <TitleFiltersInput value={titleFilters} onChange={setTitleFilters} disabled={loading} />
 
                 <MultiSelect

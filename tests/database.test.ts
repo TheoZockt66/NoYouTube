@@ -85,6 +85,40 @@ test('database upgrade preserves saved state and enforces ownership for feeds, a
         const watched = await db.query<{ watched_at: Date | string }>("select watched_at from public.video_items where video_id = 'same'")
         assert.equal(watched.rows.length, 2)
         assert.ok(watched.rows.every(video => new Date(video.watched_at).toISOString() === '2026-11-29T12:00:00.000Z'))
+        await db.exec('reset role')
+        const importUpgrade = await fs.readFile(new URL('../supabase/migrations/20261201055202_subscription_import_limit.sql', import.meta.url), 'utf8')
+        await db.exec(importUpgrade)
+        const initialLimits = await db.query<{ import_limit: number | null }>('select import_limit from public.sources')
+        assert.ok(initialLimits.rows.every(row => row.import_limit === null))
+        await db.exec(`set role authenticated;
+            select set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000001', false);`)
+        await db.exec(`select public.save_source_settings_with_import('30000000-0000-4000-8000-000000000001', 'Import 100', '20:00 Uhr\n18:00 Uhr', false,
+            array['20000000-0000-4000-8000-000000000001']::uuid[], 100);`)
+        await assert.rejects(db.exec(`select public.save_source_settings_with_import('30000000-0000-4000-8000-000000000001', 'Invalid limit', null, true,
+            array[]::uuid[], 37);`), /Invalid import limit/)
+        await assert.rejects(db.exec(`select public.save_source_settings_with_import('30000000-0000-4000-8000-000000000001', 'Foreign category', null, true,
+            array['20000000-0000-4000-8000-000000000002']::uuid[], 500);`))
+        await assert.rejects(db.exec(`select public.save_source_settings_with_import('30000000-0000-4000-8000-000000000003', 'Foreign source', null, false,
+            array[]::uuid[], 500);`), /Source not found/)
+        const foreignUpdate = await db.query("update public.sources set import_limit = 500 where external_id = 'channel-b' returning id")
+        assert.equal(foreignUpdate.rows.length, 0)
+        await db.exec(`select public.save_source_settings_with_import('30000000-0000-4000-8000-000000000002', 'Limited playlist', null, false,
+            array[]::uuid[], 50);`)
+        await db.exec(`select public.save_source_settings_with_import('30000000-0000-4000-8000-000000000002', 'Full playlist', null, false,
+            array[]::uuid[], null);`)
+        await db.exec('reset role')
+        await db.exec(importUpgrade)
+        const retainedLimit = await db.query<{ title: string, title_filter: string, import_limit: number }>(
+            "select title, title_filter, import_limit from public.sources where external_id = 'channel-a'")
+        assert.deepEqual(retainedLimit.rows, [{ title: 'Import 100', title_filter: '20:00 Uhr\n18:00 Uhr', import_limit: 100 }])
+        const playlistLimit = await db.query<{ import_limit: null }>("select import_limit from public.sources where external_id = 'playlist-a'")
+        assert.equal(playlistLimit.rows[0].import_limit, null)
+        const permissions = await db.query<{ security_definer: boolean, anon_execute: boolean }>(`select p.prosecdef as security_definer,
+            has_function_privilege('anon', p.oid, 'execute') as anon_execute from pg_proc p
+            where p.proname = 'save_source_settings_with_import'`)
+        assert.deepEqual(permissions.rows, [{ security_definer: false, anon_execute: false }])
+        await db.exec(`set role authenticated;
+            select set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000001', false);`)
         await db.exec(`delete from public.sources where id = '30000000-0000-4000-8000-000000000001';`)
         const retained = await db.query<{ video_item_id: string | null, video_id: string, video_title: string, note: string }>(
             "select video_item_id, video_id, video_title, note from public.video_notes where note = 'First existing note'")
@@ -117,5 +151,6 @@ test('the prepared upgrade script runs atomically against the original schema an
         await db.query('select watched_at from public.video_items limit 0')
         await db.query('select video_id, video_title, video_item_id from public.video_notes limit 0')
         await db.query('select category_ids from public.push_subscriptions limit 0')
+        await db.query('select import_limit from public.sources limit 0')
     } finally { await db.close() }
 })

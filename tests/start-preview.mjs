@@ -40,6 +40,12 @@ let videos = [
 ]
 const notes = []
 const logs = []
+const channelArchive = [...videos.filter(video => video.source_id === sourceId).map(video => ({
+    videoId: video.video_id, title: video.title, publishedAt: video.published_at,
+})), ...Array.from({ length: 80 }, (_, index) => ({
+    videoId: `hist${String(index).padStart(7, '0')}`, title: `Älteres Archivvideo ${index + 1}`,
+    publishedAt: new Date(Date.parse(now) - (index + 40) * 86400000).toISOString(),
+}))]
 let upstreamCalls = 0
 let failNextUpstream = false
 const discoveryChannels = [
@@ -122,19 +128,24 @@ const server = http.createServer(async (request, response) => {
             publishedAt: new Date().toISOString() }]
         const upstreamVideos = [...videos.filter(video => video.source_id === (music ? musicSourceId : sourceId) && !/^(new|mus\d)/.test(video.video_id)).slice(0, 5)
             .map(video => ({ videoId: video.video_id, title: video.title, publishedAt: video.published_at })), ...incoming]
-        if (upstream.pathname.endsWith('/playlistItems')) return send({ items: upstreamVideos.map(video => ({ snippet: {
+        if (upstream.pathname.endsWith('/playlistItems')) {
+            const start = Number(upstream.searchParams.get('pageToken') || 0)
+            const max = Number(upstream.searchParams.get('maxResults') || 50)
+            return send({ items: channelArchive.slice(start, start + max).map(video => ({ snippet: {
             title: video.title, publishedAt: video.publishedAt, description: '', channelTitle: 'Testkanal', channelId: 'test-channel',
             resourceId: { videoId: video.videoId }, thumbnails: {},
-        } })) })
+        }, contentDetails: { videoPublishedAt: video.publishedAt } })), nextPageToken: start + max < channelArchive.length ? String(start + max) : undefined })
+        }
         if (upstream.pathname === '/feeds/videos.xml') {
             response.writeHead(200, { 'Content-Type': 'application/atom+xml' })
             return response.end(`<feed><title>Testkanal</title>${upstreamVideos.map(video => `<entry><yt:videoId>${video.videoId}</yt:videoId><title>${video.title}</title><yt:channelId>test-channel</yt:channelId><author><name>Testkanal</name></author><published>${video.publishedAt}</published></entry>`).join('')}</feed>`)
         }
         return send({ error: 'Not available in the local preview' }, 404)
     }
-    if (url.pathname === '/rest/v1/rpc/save_source_settings') {
+    if (url.pathname === '/rest/v1/rpc/save_source_settings' || url.pathname === '/rest/v1/rpc/save_source_settings_with_import') {
         const source = sources.find(source => source.id === body.p_source_id)
         Object.assign(source, { title: body.p_title, title_filter: body.p_title_filter, exclude_shorts: body.p_exclude_shorts })
+        if (url.pathname.endsWith('save_source_settings_with_import')) source.import_limit = body.p_import_limit
         links = links.filter(link => link.source_id !== source.id).concat(body.p_category_ids.map(category_id => ({ source_id: source.id, category_id })))
         return send(null)
     }

@@ -10,7 +10,7 @@ const categoryId = '20000000-0000-4000-8000-000000000001'
 const candidate: SourceCandidate = { type: 'channel', externalId: `UC${'a'.repeat(22)}`, title: 'Wissen mit Anna',
     description: 'Wissenschaft erklärt.', thumbnailUrl: 'https://yt3.ggpht.com/local-anna', uploadsPlaylistId: `UU${'a'.repeat(22)}` }
 
-function database(context: TestContext, options: { assignmentFails?: boolean, rollbackFails?: boolean, race?: boolean } = {}) {
+function database(context: TestContext, options: { assignmentFails?: boolean, rollbackFails?: boolean, race?: boolean, missingImportLimit?: boolean } = {}) {
     let rows: Record<string, unknown>[] = [
         { id: 'foreign', user_id: 'somebody-else', external_id: candidate.externalId },
         { id: 'unrelated', user_id: userId, external_id: 'another-channel' },
@@ -24,6 +24,7 @@ function database(context: TestContext, options: { assignmentFails?: boolean, ro
         const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
         const body = JSON.parse(String(init?.body || '{}'))
         if (method === 'GET') {
+            if (options.missingImportLimit) return json({ code: '42703', message: 'column import_limit does not exist' }, 400)
             assert.equal(table, 'sources')
             assert.equal(url.searchParams.get('user_id'), `eq.${userId}`)
             return json(rows.filter(row => row.user_id === userId && row.external_id === url.searchParams.get('external_id')?.slice(3)))
@@ -62,6 +63,7 @@ test('subscribing saves the selected categories and inherited Shorts preference 
     assert.equal(row.user_id, userId)
     assert.equal(row.exclude_shorts, null)
     assert.equal(row.uploads_playlist_id, candidate.uploadsPlaylistId)
+    assert.equal(row.import_limit, 15)
     assert.equal(row.title_filter, '20:00 Uhr')
     assert.equal(saved.source.title_filter, '20:00 Uhr')
     assert.deepEqual(db.links, [{ source_id: sourceId, category_id: categoryId }])
@@ -83,13 +85,36 @@ test('a subscription created concurrently is opened without overwriting its cate
 
 test('multiple title filters are saved before import and subscribing again preserves every existing filter', async context => {
     const db = database(context)
-    const saved = await saveSubscription(db.client, userId, candidate, [], 'include', [' 20:00\u00a0 Uhr ', '18:00 Uhr', '', '20:00 UHR'])
+    const saved = await saveSubscription(db.client, userId, candidate, [], 'include', [' 20:00\u00a0 Uhr ', '18:00 Uhr', '', '20:00 UHR'], 100)
+    assert.equal(saved.source.import_limit, 100)
     assert.equal(saved.source.title_filter, '20:00 Uhr\n18:00 Uhr')
     assert.equal(db.rows().find(row => row.id === sourceId)?.title_filter, '20:00 Uhr\n18:00 Uhr')
-    const repeated = await saveSubscription(db.client, userId, candidate, [], 'include', ['22:15 Uhr'])
+    const repeated = await saveSubscription(db.client, userId, candidate, [], 'include', ['22:15 Uhr'], 500)
     assert.equal(repeated.alreadySubscribed, true)
     assert.equal(repeated.source.title_filter, '20:00 Uhr\n18:00 Uhr')
+    assert.equal(repeated.source.import_limit, 100)
     assert.equal(db.writes.filter(write => write.table === 'sources').length, 1)
+})
+
+test('playlists retain their full import by default and accept an explicit smaller limit', async context => {
+    const db = database(context)
+    const playlist = { ...candidate, type: 'playlist' as const }
+    const saved = await saveSubscription(db.client, userId, playlist, [], 'inherit')
+    assert.equal(saved.source.import_limit, null)
+    const limited = await saveSubscription(db.client, userId, { ...playlist, externalId: 'another-playlist' }, [], 'inherit', [], 250)
+    assert.equal(limited.source.import_limit, 250)
+})
+
+test('invalid import limits cannot create a subscription', async context => {
+    const db = database(context)
+    await assert.rejects(saveSubscription(db.client, userId, candidate, [], 'inherit', [], 27), /gültigen Importumfang/)
+    assert.equal(db.writes.length, 0)
+})
+
+test('a missing database upgrade is explained without writing a partial subscription', async context => {
+    const db = database(context, { missingImportLimit: true })
+    await assert.rejects(saveSubscription(db.client, userId, candidate, [], 'inherit', [], 100), /fehlt noch das Datenbankupdate/)
+    assert.equal(db.writes.length, 0)
 })
 
 test('failed category assignments roll back only the new subscription and preserve other users data', async context => {
