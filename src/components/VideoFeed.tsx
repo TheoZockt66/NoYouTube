@@ -18,6 +18,7 @@ import { PullToRefresh } from '@/components/PullToRefresh'
 import { watchedState } from '@/lib/video-state'
 import { EditSourceModal } from '@/components/EditSourceModal'
 import { AddSourceModal } from '@/components/AddSourceModal'
+import { parseTitleFilters } from '@/lib/title-filter'
 
 function suggestionSeed() {
     return `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`
@@ -183,7 +184,8 @@ export function VideoFeed({ sourceId }: { sourceId?: string }) {
             {source.description && <Text size="sm" c="dimmed" className="source-profile__description">{source.description}</Text>}
             <Group gap="xs">
                 {source.categories?.map(category => <Badge key={category.id} variant="light" color={category.color}>{category.name}</Badge>)}
-                {source.title_filter && <Badge variant="light" color="orange">Titelfilter: {source.title_filter}</Badge>}
+                {parseTitleFilters(source.title_filter).map(filter => <Badge key={filter} variant="light" color="orange"
+                    title={`Titelfilter: ${filter}`} style={{ maxWidth: '100%' }}>Titelfilter: {filter}</Badge>)}
                 <Badge variant="light" color="gray">{source.exclude_shorts === null ? 'Shorts nach Kategorie'
                     : source.exclude_shorts ? 'Ohne Shorts' : 'Mit Shorts'}</Badge>
                 <Button size="xs" variant="subtle" color="gray" leftSection={<Edit2 size={14} />}

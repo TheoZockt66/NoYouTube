@@ -11,6 +11,7 @@ import { CATEGORY_COLORS, parseSourceInput } from '@/lib/youtube-utils'
 import { shouldExcludeShorts, shortsDetectionDescription } from '@/lib/shorts'
 import type { SourceCandidate } from '@/lib/source-discovery'
 import { loadSubscriptionVideos, saveSubscription, type SavedSubscription, type ShortsSetting } from '@/lib/subscriptions'
+import { TitleFiltersInput } from '@/components/TitleFiltersInput'
 
 interface AddSourceModalProps {
     opened: boolean
@@ -69,7 +70,7 @@ function SubscriptionFlow({ categories, initialCategoryId, onSourceAdded, onCate
     const [selectedCategories, setSelectedCategories] = useState<string[]>(initialCategoryId ? [initialCategoryId] : [])
     const [extraCategories, setExtraCategories] = useState<Category[]>([])
     const [shortsSetting, setShortsSetting] = useState<ShortsSetting>('inherit')
-    const [titleFilter, setTitleFilter] = useState('')
+    const [titleFilters, setTitleFilters] = useState<string[]>([])
     const [categoryForm, setCategoryForm] = useState(false)
     const [categoryName, setCategoryName] = useState('')
     const [creatingCategory, setCreatingCategory] = useState(false)
@@ -180,7 +181,7 @@ function SubscriptionFlow({ categories, initialCategoryId, onSourceAdded, onCate
         setError('')
         let saved: Awaited<ReturnType<typeof saveSubscription>> | undefined
         try {
-            saved = await saveSubscription(supabase, user.id, selected, chosenCategories.map(category => category.id), shortsSetting, titleFilter)
+            saved = await saveSubscription(supabase, user.id, selected, chosenCategories.map(category => category.id), shortsSetting, titleFilters)
             setProgress({ source: saved.source, status: saved.alreadySubscribed ? 'ready' : 'loading', alreadySubscribed: saved.alreadySubscribed })
             onSourceAdded()
         } catch (error) {
@@ -198,7 +199,7 @@ function SubscriptionFlow({ categories, initialCategoryId, onSourceAdded, onCate
         changeInput('')
         setSelectedCategories(initialCategoryId ? [initialCategoryId] : [])
         setShortsSetting('inherit')
-        setTitleFilter('')
+        setTitleFilters([])
         setCategoryForm(false)
         setCategoryName('')
         setCategoryError('')
@@ -273,9 +274,7 @@ function SubscriptionFlow({ categories, initialCategoryId, onSourceAdded, onCate
                             {categoryError && <Text c="red" role="alert" size="sm">{categoryError}</Text>}
                         </Stack></form>}
                 </Stack>
-                <TextInput label="Titelfilter (optional)" placeholder="20:00 Uhr" value={titleFilter} maxLength={200} disabled={saving}
-                    onChange={event => setTitleFilter(event.currentTarget.value)} styles={inputStyles}
-                    description="Nur Videos mit diesem Text im Titel werden importiert. Großschreibung und zusätzliche Leerzeichen spielen keine Rolle." />
+                <TitleFiltersInput value={titleFilters} onChange={setTitleFilters} disabled={saving} />
                 <div className="subscription-shorts"><Text size="sm">{excludeShorts ? 'Shorts werden ausgeblendet.' : 'Shorts werden angezeigt.'}</Text>
                     <details><summary>Shorts Einstellungen</summary><Select mt="sm" label="Shorts für dieses Abo"
                         value={shortsSetting} onChange={value => { if (value) setShortsSetting(value as ShortsSetting) }} allowDeselect={false}

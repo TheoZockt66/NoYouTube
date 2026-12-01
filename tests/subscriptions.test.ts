@@ -81,6 +81,17 @@ test('a subscription created concurrently is opened without overwriting its cate
     assert.equal(db.writes.some(write => write.table === 'source_categories'), false)
 })
 
+test('multiple title filters are saved before import and subscribing again preserves every existing filter', async context => {
+    const db = database(context)
+    const saved = await saveSubscription(db.client, userId, candidate, [], 'include', [' 20:00\u00a0 Uhr ', '18:00 Uhr', '', '20:00 UHR'])
+    assert.equal(saved.source.title_filter, '20:00 Uhr\n18:00 Uhr')
+    assert.equal(db.rows().find(row => row.id === sourceId)?.title_filter, '20:00 Uhr\n18:00 Uhr')
+    const repeated = await saveSubscription(db.client, userId, candidate, [], 'include', ['22:15 Uhr'])
+    assert.equal(repeated.alreadySubscribed, true)
+    assert.equal(repeated.source.title_filter, '20:00 Uhr\n18:00 Uhr')
+    assert.equal(db.writes.filter(write => write.table === 'sources').length, 1)
+})
+
 test('failed category assignments roll back only the new subscription and preserve other users data', async context => {
     const db = database(context, { assignmentFails: true })
     await assert.rejects(saveSubscription(db.client, userId, candidate, [categoryId], 'exclude'), /Kategorien konnten nicht gespeichert/)

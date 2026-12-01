@@ -20,6 +20,7 @@ test('category notifications apply the current title rule to previously imported
     const sent: { body: string }[] = []
     const updates: unknown[] = []
     let includeBroadcast = false
+    let titleFilter = '20:00 Uhr'
     const notify: typeof sendNotification = async (_subscription, payload) => {
         sent.push(JSON.parse(String(payload)))
         return { statusCode: 201, body: '', headers: {} }
@@ -37,7 +38,7 @@ test('category notifications apply the current title rule to previously imported
         if (url.pathname.endsWith('/categories')) return json([{ id: categoryId, name: 'Nachrichten', exclude_shorts: true }])
         if (url.pathname.endsWith('/video_items')) {
             const source = { active: true, exclude_shorts: null,
-                title_filter: url.searchParams.get('select')?.includes('title_filter') ? '20:00 Uhr' : null,
+                title_filter: url.searchParams.get('select')?.includes('title_filter') ? titleFilter : null,
                 source_categories: [{ category_id: categoryId }] }
             return json([{ video_id: 'afternoon', title: 'tagesschau 18:00 Uhr', duration: 'PT20M', source },
                 ...(includeBroadcast ? [{ video_id: 'evening', title: 'tagesschau 20:00\u202fUHR', duration: 'PT20M', source }] : [])])
@@ -52,4 +53,9 @@ test('category notifications apply the current title rule to previously imported
     assert.equal(sent.length, 1)
     assert.match(sent[0].body, /Nachrichten: 1 neues Video/)
     assert.equal(updates.length, 2)
+    titleFilter = '20:00 Uhr\n18:00 Uhr'
+    await deliverNotifications(client, userId, notify)
+    assert.equal(sent.length, 2)
+    assert.match(sent[1].body, /Nachrichten: 2 neue Videos/)
+    assert.equal(updates.length, 3)
 })

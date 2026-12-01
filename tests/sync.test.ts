@@ -120,14 +120,15 @@ test('new imports from another source inherit the watched timestamp and saved st
     assert.equal(db.inserted.get('long')?.bookmarked, true)
 })
 
-test('the title rule is applied before import and refreshed titles never overwrite viewing state', async context => {
+test('single and multiple title rules are applied before import without overwriting viewing state', async context => {
     const { syncSource } = await syncModule
     context.mock.method(globalThis, 'fetch', (input: string | URL | Request) => {
         if (String(input).includes('/feeds/')) return Promise.resolve(new Response(`<feed>
             <entry><yt:videoId>evening</yt:videoId><title>tagesschau 20:00\u202fUHR, 30.11.2026</title><published>2026-11-30T19:00:00Z</published></entry>
             <entry><yt:videoId>afternoon</yt:videoId><title>tagesschau 18:00 Uhr, 30.11.2026</title><published>2026-11-30T17:00:00Z</published></entry>
+            <entry><yt:videoId>night</yt:videoId><title>tagesthemen 22:15 Uhr, 30.11.2026</title><published>2026-11-30T21:15:00Z</published></entry>
             </feed>`))
-        return Promise.resolve(Response.json({ items: ['evening', 'afternoon'].map(id => ({ id, contentDetails: { duration: 'PT20M' } })) }))
+        return Promise.resolve(Response.json({ items: ['evening', 'afternoon', 'night'].map(id => ({ id, contentDetails: { duration: 'PT20M' } })) }))
     })
     const db = database(false, [{ video_id: 'evening', watched: true, watched_at: '2026-11-30T20:00:00Z', bookmarked: true }])
     const result = await syncSource(db.client, { ...source, title_filter: ' 20:00   Uhr ' }, true)
@@ -138,4 +139,9 @@ test('the title rule is applied before import and refreshed titles never overwri
     assert.ok(db.videoUpdates.some(update => update.filters.video_id === 'afternoon' && String(update.values.title).includes('18:00')))
     assert.ok(db.videoUpdates.every(update => update.filters.user_id === source.user_id && update.filters.source_id === source.id))
     assert.ok(db.videoUpdates.every(update => !['watched', 'watched_at', 'bookmarked', 'hidden'].some(key => key in update.values)))
+    const expanded = await syncSource(db.client, { ...source, title_filter: '20:00 Uhr\n18:00 Uhr' }, true)
+    assert.equal(expanded.videosNew, 1)
+    assert.deepEqual([...db.inserted.keys()], ['evening', 'afternoon'])
+    assert.equal(db.inserted.get('evening')?.watched_at, '2026-11-30T20:00:00Z')
+    assert.equal(db.inserted.get('evening')?.bookmarked, true)
 })

@@ -3,7 +3,7 @@ import type { Source } from './supabase'
 import { fetchChannelRSS, fetchAllPlaylistItems, fetchVideoDurations } from './youtube-api'
 import { isLikelyShort, shouldExcludeShorts } from './shorts'
 import { mergeVideoState, type VideoState } from './video-state'
-import { matchesTitleFilter, normalizeTitleFilter } from './title-filter'
+import { matchesTitleFilter, parseTitleFilters } from './title-filter'
 
 export async function syncSource(client: SupabaseClient, source: Source, force = false) {
     const { data: log } = await client.from('sync_logs').insert({
@@ -56,7 +56,7 @@ export async function syncSource(client: SupabaseClient, source: Source, force =
         // Refresh titles on existing rows without changing saved viewing state.
         for (const video of fetched) {
             const duration = durations.get(video.videoId)
-            if (!duration && !normalizeTitleFilter(source.title_filter)) continue
+            if (!duration && !parseTitleFilters(source.title_filter).length) continue
             const { error } = await client.from('video_items').update({ title: video.title, ...(duration ? { duration } : {}) })
                 .eq('user_id', source.user_id).eq('source_id', source.id).eq('video_id', video.videoId)
             if (error) throw error

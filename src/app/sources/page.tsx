@@ -12,6 +12,7 @@ import { EditSourceModal } from '@/components/EditSourceModal';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { formatRelativeTime } from '@/lib/youtube-utils';
 import { notifications } from '@mantine/notifications'
+import { parseTitleFilters } from '@/lib/title-filter'
 
 export default function SourcesPage() {
     const router = useRouter();
@@ -168,11 +169,12 @@ export default function SourcesPage() {
                                         >
                                             {source.type === 'channel' ? 'Kanal' : 'Playlist'}
                                         </Badge>
-                                        {source.title_filter && (
-                                            <Badge size="xs" variant="light" color="orange" mr={4}>
-                                                Filter: {source.title_filter}
+                                        {parseTitleFilters(source.title_filter).map(filter => (
+                                            <Badge key={filter} size="xs" variant="light" color="orange" mr={4}
+                                                title={`Titelfilter: ${filter}`} style={{ maxWidth: '100%' }}>
+                                                Filter: {filter}
                                             </Badge>
-                                        )}
+                                        ))}
                                         {source.last_sync_at && (
                                             <span>Sync: {formatRelativeTime(source.last_sync_at)}</span>
                                         )}

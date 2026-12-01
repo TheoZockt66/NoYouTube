@@ -49,12 +49,13 @@ test('database upgrade preserves saved state and enforces ownership for feeds, a
             '30000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000002');`))
         await assert.rejects(db.exec(`insert into public.video_notes(user_id, video_item_id, note) values (
             '10000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000003', 'Invalid');`))
-        await db.exec(`select public.save_source_settings('30000000-0000-4000-8000-000000000001', 'Updated', null, false,
+        await db.exec(`select public.save_source_settings('30000000-0000-4000-8000-000000000001', 'Updated', '20:00 Uhr\n18:00 Uhr', false,
             array['20000000-0000-4000-8000-000000000001']::uuid[]);`)
         await assert.rejects(db.exec(`select public.save_source_settings('30000000-0000-4000-8000-000000000001', 'Wrong', null, true,
             array['20000000-0000-4000-8000-000000000002']::uuid[]);`))
-        const source = await db.query<{ title: string, exclude_shorts: boolean }>("select title, exclude_shorts from public.sources where external_id = 'channel-a'")
+        const source = await db.query<{ title: string, title_filter: string, exclude_shorts: boolean }>("select title, title_filter, exclude_shorts from public.sources where external_id = 'channel-a'")
         assert.equal(source.rows[0].title, 'Updated')
+        assert.equal(source.rows[0].title_filter, '20:00 Uhr\n18:00 Uhr')
         assert.equal(source.rows[0].exclude_shorts, false)
         const links = await db.query('select * from public.source_categories')
         assert.equal(links.rows.length, 1)

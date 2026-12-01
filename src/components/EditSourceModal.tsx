@@ -6,7 +6,8 @@ import { TextInput, Button, Stack, Text, MultiSelect, Modal, Select } from '@man
 import { notifications } from '@mantine/notifications'
 import { useAuth } from './AuthProvider'
 import { shortsDetectionDescription } from '@/lib/shorts'
-import { normalizeTitleFilter } from '@/lib/title-filter'
+import { parseTitleFilters, serializeTitleFilters } from '@/lib/title-filter'
+import { TitleFiltersInput } from './TitleFiltersInput'
 import { supabase, Source, Category } from '@/lib/supabase';
 
 interface EditSourceModalProps {
@@ -22,7 +23,7 @@ export function EditSourceModal({ opened, onClose, onSaved, source, categories }
     const [shortsSetting, setShortsSetting] = useState<string | null>(source?.exclude_shorts == null ? 'inherit' : source.exclude_shorts ? 'exclude' : 'include')
     const [assignmentsLoaded, setAssignmentsLoaded] = useState(false)
     const [title, setTitle] = useState(source?.title || '')
-    const [titleFilter, setTitleFilter] = useState(source?.title_filter || '')
+    const [titleFilters, setTitleFilters] = useState(() => parseTitleFilters(source?.title_filter))
     const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
@@ -56,7 +57,7 @@ export function EditSourceModal({ opened, onClose, onSaved, source, categories }
         try {
             // Update title
             const { error: updateErr } = await supabase.rpc('save_source_settings', {
-                p_source_id: source.id, p_title: title.trim(), p_title_filter: normalizeTitleFilter(titleFilter) || null,
+                p_source_id: source.id, p_title: title.trim(), p_title_filter: serializeTitleFilters(titleFilters),
                 p_exclude_shorts: shortsSetting === 'inherit' ? null : shortsSetting === 'exclude',
                 p_category_ids: selectedCategories,
             })
@@ -111,19 +112,7 @@ export function EditSourceModal({ opened, onClose, onSaved, source, categories }
                     }}
                 />
 
-                <TextInput
-                    label="Titelfilter (optional)"
-                    placeholder="20:00 Uhr"
-                    description="Nur Videos mit diesem Text im Titel werden importiert und angezeigt. Großschreibung und zusätzliche Leerzeichen spielen keine Rolle. Leer lassen, um alle Titel zuzulassen."
-                    value={titleFilter}
-                    maxLength={200}
-                    onChange={(e) => setTitleFilter(e.currentTarget.value)}
-                    styles={{
-                        input: { backgroundColor: '#111', border: '1px solid rgba(255,255,255,0.1)', color: '#fff' },
-                        label: { color: 'rgba(255,255,255,0.7)' },
-                        description: { color: 'rgba(255,255,255,0.4)' },
-                    }}
-                />
+                <TitleFiltersInput value={titleFilters} onChange={setTitleFilters} disabled={loading} />
 
                 <MultiSelect
                     label="Kategorien"
