@@ -100,11 +100,8 @@ export function EditSourceModal({ opened, onClose, onSaved, source, categories }
             opened={opened}
             onClose={onClose}
             title="Quelle bearbeiten"
-            styles={{
-                header: { backgroundColor: '#0a0a0a', borderBottom: '1px solid rgba(255,255,255,0.1)' },
-                body: { backgroundColor: '#0a0a0a' },
-                content: { backgroundColor: '#0a0a0a' },
-            }}
+            closeButtonProps={{ 'aria-label': 'Schließen', size: 44, style: { color: 'var(--text-muted)' } }}
+            classNames={{ inner: 'subscription-dialog__inner', content: 'subscription-dialog', header: 'subscription-dialog__header', body: 'subscription-dialog__body' }}
         >
             <Stack gap="md">
                 <Select label="Shorts" description={`Eine eigene Vorgabe hat Vorrang vor der Kategorie. ${shortsDetectionDescription}`}
@@ -116,8 +113,8 @@ export function EditSourceModal({ opened, onClose, onSaved, source, categories }
                     value={title}
                     onChange={(e) => setTitle(e.currentTarget.value)}
                     styles={{
-                        input: { backgroundColor: '#111', border: '1px solid rgba(255,255,255,0.1)', color: '#fff' },
-                        label: { color: 'rgba(255,255,255,0.7)' },
+                        input: { backgroundColor: 'var(--subtle-bg)', borderColor: 'var(--border-color)', color: 'var(--app-fg)' },
+                        label: { color: 'var(--app-fg)' },
                     }}
                 />
 
@@ -131,9 +128,9 @@ export function EditSourceModal({ opened, onClose, onSaved, source, categories }
                     value={selectedCategories}
                     onChange={setSelectedCategories}
                     styles={{
-                        input: { backgroundColor: '#111', border: '1px solid rgba(255,255,255,0.1)', color: '#fff' },
-                        label: { color: 'rgba(255,255,255,0.7)' },
-                        dropdown: { backgroundColor: '#1a1a1a', border: '1px solid rgba(255,255,255,0.1)' },
+                        input: { backgroundColor: 'var(--subtle-bg)', borderColor: 'var(--border-color)', color: 'var(--app-fg)' },
+                        label: { color: 'var(--app-fg)' },
+                        dropdown: { backgroundColor: 'var(--card-bg)', borderColor: 'var(--border-color)', color: 'var(--app-fg)' },
                     }}
                 />
 

@@ -1,4 +1,19 @@
-import { createTheme, MantineColorsTuple } from '@mantine/core';
+import { createTheme, MantineColorsTuple, type ComboboxProps } from '@mantine/core';
+
+const viewportComboboxProps: Partial<ComboboxProps> = {
+    zIndex: 3100,
+    floatingStrategy: 'fixed',
+    middlewares: {
+        flip: { padding: 8 },
+        shift: { padding: 8, crossAxis: true },
+        size: { padding: 8 },
+    },
+}
+
+const viewportComboboxStyles = {
+    dropdown: { overflowY: 'auto' as const, overscrollBehavior: 'contain' as const },
+    option: { overflowWrap: 'anywhere' as const },
+}
 
 // Trade Republic inspired – dark monochrome with YouTube-red accent
 const darkColors: MantineColorsTuple = [
@@ -114,11 +129,14 @@ export const theme = createTheme({
         Select: {
             defaultProps: {
                 size: 'md',
-                comboboxProps: { zIndex: 3100 },
+                comboboxProps: viewportComboboxProps,
+                withScrollArea: false,
             },
+            styles: viewportComboboxStyles,
         },
         MultiSelect: {
-            defaultProps: { comboboxProps: { zIndex: 3100 } },
+            defaultProps: { comboboxProps: viewportComboboxProps, withScrollArea: false },
+            styles: viewportComboboxStyles,
         },
     },
 });
