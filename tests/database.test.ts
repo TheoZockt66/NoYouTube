@@ -152,5 +152,7 @@ test('the prepared upgrade script runs atomically against the original schema an
         await db.query('select video_id, video_title, video_item_id from public.video_notes limit 0')
         await db.query('select category_ids from public.push_subscriptions limit 0')
         await db.query('select import_limit from public.sources limit 0')
+        await db.query('select version, input_type from public.video_chats limit 0')
+        await db.query('select chat_id, request_id, sequence from public.video_chat_messages limit 0')
     } finally { await db.close() }
 })

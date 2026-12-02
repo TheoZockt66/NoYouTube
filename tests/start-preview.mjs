@@ -27,6 +27,7 @@ const makeVideo = (id, videoId, source, title, extra = {}) => ({
     id, video_id: videoId, user_id: userId, source_id: source, title, channel_title: 'Testkanal',
     published_at: now, created_at: now, duration: 'PT10M', watched: false, watched_at: null, bookmarked: false, hidden: false,
     thumbnail_high_url: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`, url: `https://www.youtube.com/watch?v=${videoId}`, ...extra,
+    description: 'Weitere Angaben: https://example.com/nvidia-report',
 })
 let videos = [
     makeVideo('40000000-0000-4000-8000-000000000001', 'M7lc1UVf-VE', sourceId, 'Player und Technik entdecken'),
@@ -40,6 +41,11 @@ let videos = [
 ]
 const notes = []
 const logs = []
+const chats = []
+const chatMessages = []
+const geminiRequests = []
+let failNextGemini = false
+let failNextChatSave = false
 const channelArchive = [...videos.filter(video => video.source_id === sourceId).map(video => ({
     videoId: video.video_id, title: video.title, publishedAt: video.published_at,
 })), ...Array.from({ length: 80 }, (_, index) => ({
@@ -87,9 +93,11 @@ const server = http.createServer(async (request, response) => {
         expires_in: 86400, expires_at: Math.floor(Date.now() / 1000) + 86400, token_type: 'bearer', user })
     if (url.pathname === '/auth/v1/user') return send(user)
     if (url.pathname === '/auth/v1/logout') return send({})
-    if (url.pathname === '/__test/state') return send({ upstreamCalls, notes, videos, sources, categories, links })
+    if (url.pathname === '/__test/state') return send({ upstreamCalls, notes, videos, sources, categories, links, chats, chatMessages, geminiRequests })
     if (url.pathname === '/__test/config' && request.method === 'POST') {
         failNextUpstream = body.failNextUpstream === true
+        failNextGemini = body.failNextGemini === true
+        failNextChatSave = body.failNextChatSave === true
         return send({})
     }
     if (url.pathname === '/__test/avatar') {
@@ -101,6 +109,17 @@ const server = http.createServer(async (request, response) => {
     }
     if (url.pathname === '/__upstream') {
         const upstream = new URL(url.searchParams.get('url'))
+        if (upstream.hostname === 'generativelanguage.googleapis.com') {
+            geminiRequests.push(body)
+            if (failNextGemini) { failNextGemini = false
+                return send({ error: 'Local test quota failure' }, 429) }
+            const prompt = body.contents.at(-1).parts.filter(part => part.text).at(-1).text.split('Nachricht:\n').at(-1)
+            const video = body.contents.some(content => content.parts.some(part => part.fileData))
+            return send({ modelVersion: 'local-gemini-test', candidates: [{ finishReason: 'STOP', content: { role: 'model', parts: [
+                { thought: true, text: 'Internal test reasoning must never be shown' },
+                { text: `${body.contents.length > 1 ? 'Folgeantwort' : 'Testanalyse'}: ${prompt}\n\n1. Die These wird anhand der bereitgestellten Daten eingeordnet.${video ? ' [V 00:20]' : ''}\n\n2. Verlinkte Angaben stehen in der Videobeschreibung. [Q1]`, thoughtSignature: 'local-test-signature' },
+            ] } }] })
+        }
         if (upstream.pathname.endsWith('/search')) {
             const query = (upstream.searchParams.get('q') || '').toLocaleLowerCase()
             if (query === 'langsam') await new Promise(resolve => setTimeout(resolve, 800))
@@ -149,7 +168,31 @@ const server = http.createServer(async (request, response) => {
         links = links.filter(link => link.source_id !== source.id).concat(body.p_category_ids.map(category_id => ({ source_id: source.id, category_id })))
         return send(null)
     }
+    if (url.pathname === '/rest/v1/rpc/append_video_chat_turn') {
+        const chat = chats.find(chat => chat.id === body.p_chat_id && chat.user_id === userId)
+        if (!chat) return send({ code: '42501' }, 403)
+        if (chatMessages.some(message => message.chat_id === chat.id && message.request_id === body.p_request_id && message.role === 'assistant')) return send(chat.version)
+        if (chat.version !== body.p_expected_version) return send({ code: '40001' }, 409)
+        if (failNextChatSave) { failNextChatSave = false
+            return send({ code: 'XX000' }, 503) }
+        const created = new Date().toISOString()
+        const common = { chat_id: chat.id, user_id: userId, request_id: body.p_request_id, created_at: created }
+        chatMessages.push({ ...common, id: randomUUID(), sequence: chat.version * 2, role: 'user', content: body.p_user_content, sources: [], provider_parts: null },
+            { ...common, id: randomUUID(), sequence: chat.version * 2 + 1, role: 'assistant', content: body.p_assistant_content,
+                sources: body.p_sources, provider_parts: body.p_provider_parts, model_version: body.p_model_version })
+        if (!chat.version) { chat.title = body.p_user_content.replace(/\s+/gu, ' ').slice(0, 80)
+            chat.initial_prompt = body.p_user_content }
+        chat.version += 1
+        chat.updated_at = created
+        return send(chat.version)
+    }
     const table = url.pathname.split('/').pop()
+    if (request.method === 'POST' && table === 'video_chats') {
+        if (chats.some(chat => chat.id === body.id)) return send({ code: '23505' }, 409)
+        const chat = { version: 0, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), ...body }
+        chats.push(chat)
+        return send(chat)
+    }
     if (request.method === 'POST' && table === 'sources') {
         if (sources.some(source => source.user_id === body.user_id && source.external_id === body.external_id)) return send({ code: '23505', message: 'Already subscribed' }, 409)
         const source = { id: randomUUID(), created_at: new Date().toISOString(), error_count: 0, last_sync_at: null, ...body }
@@ -168,7 +211,8 @@ const server = http.createServer(async (request, response) => {
         return send(assignments)
     }
     let rows = table === 'categories' ? categories : table === 'sources' ? sources
-        : table === 'source_categories' ? links : table === 'video_items' ? videos : table === 'video_notes' ? notes : table === 'sync_logs' ? logs : []
+        : table === 'source_categories' ? links : table === 'video_items' ? videos : table === 'video_notes' ? notes : table === 'sync_logs' ? logs
+        : table === 'video_chats' ? chats : table === 'video_chat_messages' ? chatMessages : []
     rows = rows.filter(row => [...url.searchParams].every(([key, value]) => {
         if (value.startsWith('eq.') && !key.includes('.') && key in row) return String(row[key]) === value.slice(3)
         return true
@@ -219,7 +263,8 @@ const server = http.createServer(async (request, response) => {
     const order = (url.searchParams.get('order') || '').split(',').map(value => value.split('.'))
     rows = [...rows].sort((a, b) => {
         for (const [field, direction] of order) {
-            const difference = String(a[field] || '').localeCompare(String(b[field] || ''))
+            const difference = typeof a[field] === 'number' && typeof b[field] === 'number'
+                ? a[field] - b[field] : String(a[field] || '').localeCompare(String(b[field] || ''))
             if (difference) return direction === 'desc' ? -difference : difference
         }
         return 0
@@ -241,6 +286,7 @@ server.listen(54329, '127.0.0.1', () => {
         env: { ...process.env, NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54329',
             NEXT_PUBLIC_SUPABASE_ANON_KEY: 'local-test-publishable-key', SUPABASE_SERVICE_ROLE_KEY: '',
             NEXT_PUBLIC_VAPID_PUBLIC_KEY: '', VAPID_PRIVATE_KEY: '', CRON_SECRET: '', YOUTUBE_API_KEY: 'local-test-key',
+            GEMINI_API_KEY: 'local-test-gemini-key', GEMINI_MODEL: 'local-gemini-test',
             NOYOUTUBE_TEST_UPSTREAM: '1', NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --import=${new URL('./mock-youtube.mjs', import.meta.url).href}` }, stdio: 'inherit',
     })
     const stop = () => { app.kill()

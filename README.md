@@ -86,6 +86,18 @@ Manuell markierte und am Videoende automatisch erkannte Wiedergaben speichern Da
 
 Die Datenbankerweiterung ergänzt den Videotitel und die Video ID als Momentaufnahme an vorhandenen Notizen. Beim Entfernen eines Abos bleiben diese Notizen mit dem verlinkten Video erhalten.
 
+## KI Chats zu Videos
+
+Das Symbol für die KI Analyse öffnet die Chats zum jeweiligen Video. Beim Start kann ein eigener Prompt angegeben werden, etwa „Fasse die Thesen zu Nvidia zusammen und gib die Quellen an“. Ein leeres Promptfeld startet eine allgemeine Analyse. Anschließend lassen sich Folgenachrichten im selben Chat senden. „Neuer Chat“ beginnt einen unabhängigen Verlauf zum selben Video. Vorhandene Chats können über die Auswahl wieder geöffnet werden. Entwürfe bleiben beim Wechsel zwischen Chats im geöffneten Dialog erhalten.
+
+„Video“ verwendet die direkte Videoeingabe von Gemini. „Titel und Beschreibung“ ist eine ausdrücklich wählbare Alternative und wird im jeweiligen Chat gekennzeichnet. Die Datenbasis bleibt innerhalb eines Chats erhalten. Ein Video muss für die direkte Verarbeitung öffentlich verfügbar sein. Der Ablauf verwendet die [dokumentierte Videoeingabe](https://aistudio.google.com/docs/video-understanding?generate-content=true) und die bestehende [Gemini API](https://aistudio.google.com/api-reference/generate-content). Der konfigurierte Schlüssel und das Modell werden weiterhin nur auf dem Server gelesen. Ohne explizites Modell verwendet die neue Analyse `gemini-3.5-flash-lite`. Die bestehende `.env.local` wird nicht verändert.
+
+Antworten erscheinen als auswählbarer Klartext. „Kopieren“ kopiert eine einzelne Antwort einschließlich der Quellenadressen, „Chat kopieren“ den gesamten Verlauf. Zeitmarken werden zu Videoverweisen, tatsächlich vorhandene Beschreibungslinks zu verlinkten Quellen. Unbekannte Quellenkürzel und Zeitmarken außerhalb der bekannten Videolänge werden nicht als Belege übernommen. Verlinkte Webseiten werden nicht automatisch abgerufen oder unabhängig geprüft.
+
+Chats und Nachrichten werden im eigenen Konto gespeichert und über die YouTube Video ID zusammengeführt, auch wenn dasselbe Video durch mehrere Abos eingelesen wurde. Mehrere Chats desselben Videos bleiben getrennt. Das Speichern einer Frage und Antwort erfolgt gemeinsam. Wiederholte Anfragen mit derselben Nachrichtenkennung erzeugen keine doppelten Einträge. Änderungen durch eine andere Sitzung werden erkannt. Bei einem Fehler bleibt der Prompt erhalten. Wurde eine Antwort erzeugt, konnte aber nicht gespeichert werden, wird sie als ungespeichert angezeigt und lässt sich trotzdem kopieren.
+
+Für die neuen Tabellen und Schreibfunktionen ist das aktuelle `supabase-upgrade.sql` oder nach den bisherigen Updates die Migration `supabase/migrations/20261202061003_video_analysis_chats.sql` nötig. Die Migration übernimmt vorhandene Zusammenfassungen einmalig als „Bisherige Analyse“ mit der Datenbasis „Titel und Beschreibung“. Die ursprünglichen Zusammenfassungen bleiben erhalten. Chats bleiben samt Nachrichten erhalten, wenn ein Abo entfernt wird. Der ältere Endpunkt `/api/summarize` bleibt zur Kompatibilität mit bereits geladenen früheren App Versionen bestehen.
+
 ## Player auf dem Handy
 
 Der Player verwendet die offizielle YouTube Einbettung. Er bleibt beim Minimieren erhalten und unterstützt die Wiedergabe innerhalb der Seite. Verhindert ein Browser den automatischen Start, kann die Wiedergabe im Player manuell gestartet werden.
@@ -124,7 +136,7 @@ Auf dem iPhone muss NoYoutube für Web Push zuerst über Safari zum Homebildschi
 | `VAPID_PRIVATE_KEY` | Privater Schlüssel für Benachrichtigungen |
 | `VAPID_SUBJECT` | Kontaktadresse für den Versand |
 | `CRON_SECRET` | Gemeinsames Geheimnis für den Scheduler |
-| `GEMINI_API_KEY` | Optional für die vorhandenen Zusammenfassungen |
+| `GEMINI_API_KEY` | Erforderlich für neue KI Analysen und Folgenachrichten |
 | `GEMINI_MODEL` | Optional zur Auswahl des Modells |
 
 ## Prüfungen

@@ -8,15 +8,7 @@ import { formatRelativeTime, formatDuration, formatViewCount } from '@/lib/youtu
 import { Eye, Bookmark, BookmarkCheck, EyeOff, Play, Sparkles, ExternalLink, StickyNote } from 'lucide-react'
 import { usePlayback } from './PlaybackProvider'
 import { formatWatchedAt } from '@/lib/video-state'
-import { SummaryModal } from './SummaryModal';
-
-interface SummaryData {
-    tldr: string;
-    topics: string[];
-    facts: string[];
-    sources_mentioned: string[];
-    why_relevant: string;
-}
+import { VideoChatModal } from './VideoChatModal'
 
 interface VideoCardProps {
     video: VideoItem;
@@ -31,57 +23,8 @@ export function VideoCard({ video, onToggleWatched, onToggleBookmark, onHide, on
     const thumbnail = video.thumbnail_high_url || video.thumbnail_medium_url || video.thumbnail_url;
     const isChannel = video.source?.type === 'channel';
 
-    const [summary, setSummary] = useState<SummaryData | null>(null);
-    const [summaryLoading, setSummaryLoading] = useState(false);
     const [summaryModalOpen, setSummaryModalOpen] = useState(false);
-    const [summaryError, setSummaryError] = useState('');
     const { openNotes } = usePlayback()
-
-    const handleSummarize = async () => {
-        setSummaryModalOpen(true);
-
-        // If already loaded, just show the modal
-        if (summary) return;
-
-        setSummaryLoading(true);
-        setSummaryError('');
-
-        try {
-            const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-            if (accessToken) headers['Authorization'] = `Bearer ${accessToken}`;
-
-            const res = await fetch('/api/summarize', {
-                method: 'POST',
-                headers,
-                body: JSON.stringify({ videoItemId: video.id }),
-            });
-
-            const data = await res.json();
-
-            if (!res.ok) {
-                throw new Error(data.error || 'Zusammenfassung fehlgeschlagen');
-            }
-
-            // Parse the response — bullets is a JSONB object with topics, facts, sources_mentioned
-            const raw = data.summary;
-            const bullets = typeof raw.bullets === 'object' && !Array.isArray(raw.bullets)
-                ? raw.bullets
-                : { topics: [], facts: Array.isArray(raw.bullets) ? raw.bullets : [], sources_mentioned: [] };
-
-            setSummary({
-                tldr: raw.tldr || '',
-                topics: bullets.topics || [],
-                facts: bullets.facts || [],
-                sources_mentioned: bullets.sources_mentioned || [],
-                why_relevant: raw.why_relevant || '',
-            });
-        } catch (err: unknown) {
-            const message = err instanceof Error ? err.message : 'Fehler';
-            setSummaryError(message);
-        } finally {
-            setSummaryLoading(false);
-        }
-    };
 
     return (
         <>
@@ -173,29 +116,17 @@ export function VideoCard({ video, onToggleWatched, onToggleBookmark, onHide, on
                             <ExternalLink size={16} />
                         </a>
 
-                        {/* AI Summary button — only for channel videos */}
-                        {isChannel && (
-                            <button
-                                className={`video-card__action video-card__action--ai ${summary ? 'video-card__action--active' : ''}`}
-                                onClick={handleSummarize}
-                                title="KI-Zusammenfassung"
-                            >
-                                <Sparkles size={16} />
-                            </button>
-                        )}
+                        <button className="video-card__action video-card__action--ai" onClick={() => setSummaryModalOpen(true)}
+                            title="KI Analyse" aria-label={`KI Chats zu ${video.title}`}><Sparkles size={16} /></button>
                     </div>
                 </div>
             </div>
 
-            {/* Summary Modal */}
-            <SummaryModal
+            <VideoChatModal
                 opened={summaryModalOpen}
                 onClose={() => setSummaryModalOpen(false)}
-                summary={summary}
-                loading={summaryLoading}
-                error={summaryError}
-                videoTitle={video.title}
-                channelTitle={video.channel_title || ''}
+                video={video}
+                accessToken={accessToken}
             />
         </>
     );
