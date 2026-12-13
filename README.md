@@ -68,7 +68,11 @@ Während der sichtbaren Nutzung prüft die Anwendung beim Öffnen, bei der Rück
 
 Die gewählten Kategorien, Suchbegriffe und Filter bleiben beim Aktualisieren erhalten. „Neueste“ sortiert nach Veröffentlichungsdatum. „Vorschläge“ mischt ausschließlich die bereits eingelesenen, passenden Videos. Die Reihenfolge bleibt beim Nachladen weiterer Seiten stabil. „Neue Vorschläge“ startet eine neue Mischung. Dabei gelten die Kategorieauswahl und der Shorts Filter weiter.
 
-Automatische Aktualisierung bei vollständig geschlossener Anwendung benötigt weiterhin den unter „Benachrichtigungen bei geschlossener Anwendung“ beschriebenen Scheduler. Ein Browser kann die geplante Arbeit bei geschlossener App nicht zuverlässig übernehmen.
+Zusätzlich startet der GitHub Actions Workflow `.github/workflows/daily-video-sync.yml` täglich um 04:00 Uhr in der Zeitzone `Europe/Berlin` einen Abruf aller aktiven Abos. Der Zeitplan berücksichtigt Sommerzeit und Winterzeit und funktioniert auch bei geschlossener App oder ausgeschaltetem Handy. GitHub kann den tatsächlichen Start bei hoher Auslastung verzögern. Nach 60 Tagen ohne Repositoryaktivität deaktiviert GitHub Zeitpläne in öffentlichen Repositories, bis der Workflow wieder aktiviert wird. Das entspricht den [dokumentierten Regeln für geplante Workflows](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
+
+Der tägliche Abruf fragt YouTube ohne den Feed Zwischenspeicher ab. Der pro Abo gewählte Importumfang sowie Titel und Shorts Filter werden dabei angewendet. Bereits gespeicherte Videos, Gesehenmarkierungen, Notizen und Chats bleiben erhalten. „Aktualisieren“ und Herunterziehen funktionieren weiterhin zusätzlich.
+
+Für die Einrichtung einmalig die Repository Secrets `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` und `YOUTUBE_API_KEY` hinterlegen. Die Werte werden nur dem Abrufschritt übergeben und nicht in den Quellcode geschrieben. In GitHub unter Actions kann „Daily video sync“ über „Run workflow“ auch manuell gestartet werden. Fehler einzelner Abos verhindern die Aktualisierung der anderen Abos nicht und führen zu einem fehlgeschlagenen Lauf. Details stehen in den Synchronisierungsprotokollen der App. `npm run sync:all` verwendet denselben Ablauf und liest lokal die vorhandene `.env.local`.
 
 Der Feed entfernt Duplikate vor der Seiteneinteilung. Zustände werden für alle Kopien desselben Videos im jeweiligen Konto gespeichert. Die Suche berücksichtigt alle bereits importierten passenden Videos, auch auf späteren Seiten.
 
@@ -116,8 +120,8 @@ Die Zustellung benötigt eine erreichbare Datenbank, HTTPS, die unten genannten 
 
 1. `npm run push:keys` einmal ausführen und die ausgegebenen Werte in den Umgebungsvariablen der Installation hinterlegen.
 2. `VAPID_SUBJECT` auf die tatsächliche HTTPS Adresse der Anwendung oder eine gültige Kontaktadresse mit `mailto:` setzen.
-3. `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `CRON_SECRET` und `SUPABASE_SERVICE_ROLE_KEY` auf dem Server einrichten. Nach einer Änderung öffentlicher Variablen die Anwendung neu bauen.
-4. Einen Scheduler einrichten, der beispielsweise alle 15 Minuten `GET /api/cron/sync` auf der eigenen Installation aufruft. Er muss den Header `Authorization: Bearer <CRON_SECRET>` mitsenden. Der Scheduler wird durch dieses Repository nicht automatisch eingerichtet.
+3. `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` und `VAPID_SUBJECT` auf dem Webserver einrichten. Nach einer Änderung öffentlicher Variablen die Anwendung neu bauen. Für den alternativen Aufruf über `/api/cron/sync` werden dort zusätzlich `CRON_SECRET` und `SUPABASE_SERVICE_ROLE_KEY` benötigt.
+4. Für den täglichen GitHub Workflow auch `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` und `VAPID_SUBJECT` als Repository Secrets hinterlegen. Damit werden nach dem Abruf um 04:00 Uhr auch die aktivierten Kategoriebenachrichtigungen zugestellt. Alternativ kann ein eigener Scheduler `GET /api/cron/sync` auf der Installation aufrufen und den Header `Authorization: Bearer <CRON_SECRET>` mitsenden. Dieser alternative Endpunkt benötigt den Service Schlüssel auf dem Webserver. Der GitHub Workflow benötigt keinen `CRON_SECRET` und führt den Import direkt aus.
 5. In den Einstellungen die gewünschten Kategorien auswählen und Benachrichtigungen aktivieren.
 
 Gesendet werden neue Veröffentlichungen nach dem Aktivieren der Benachrichtigungen, sobald sie bei einer Aktualisierung gefunden werden. Der erste Import alter Videos erzeugt dadurch keine rückwirkenden Meldungen. Ausgelaufene Geräteabonnements werden entfernt. Bei einer fehlgeschlagenen Zustellung bleibt der Zeitstempel für den nächsten Versuch erhalten.

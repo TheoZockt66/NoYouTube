@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "tsx --test tests/*.test.ts",
+    "sync:all": "node --env-file-if-exists=.env.local --import tsx scripts/sync-subscriptions.ts",
     "push:keys": "node scripts/generate-push-keys.mjs",
     "db:prepare": "node scripts/prepare-database.mjs"
   },
