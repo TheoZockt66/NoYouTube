@@ -28,10 +28,14 @@ function SyncSession({ children }: { children: ReactNode }) {
     const [error, setError] = useState('')
     const [lastUpdated, setLastUpdated] = useState<string | null>(null)
     const inFlight = useRef<Promise<void> | null>(null)
+    const manualRequested = useRef(false)
+    const observedSync = useRef(0)
+    const retryAfter = useRef(0)
     const accessToken = session?.access_token
 
     const run = useCallback((manual = false): Promise<void> => {
         if (!user || !accessToken || blocked || document.visibilityState !== 'visible') return Promise.resolve()
+        if (manual) manualRequested.current = true
         if (inFlight.current) return inFlight.current
 
         const work = async () => {
@@ -40,24 +44,37 @@ function SyncSession({ children }: { children: ReactNode }) {
                     const { data, error } = await supabase.from('sources').select('last_sync_at')
                         .eq('user_id', user.id).eq('active', true)
                     if (error) throw new Error('Die automatische Aktualisierung konnte deine Abos nicht laden.')
-                    if (!data?.some(source => !source.last_sync_at || Date.now() - Date.parse(source.last_sync_at) >= 900000)) return
+                    const timestamps = (data || []).map(source => Date.parse(source.last_sync_at || ''))
+                    const latest = Math.max(0, ...timestamps.filter(Number.isFinite))
+                    if (observedSync.current && latest > observedSync.current) {
+                        window.dispatchEvent(new Event('noyoutube:feed-updated'))
+                    }
+                    observedSync.current = Math.max(observedSync.current, latest)
+                    if (!manualRequested.current && Date.now() < retryAfter.current) return
+                    if (!manualRequested.current && !timestamps.some(time => !Number.isFinite(time) || Date.now() - time >= 900000)) return
                 }
                 setSyncing(true)
                 setError('')
                 const response = await fetch('/api/sync', {
                     method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
-                    body: JSON.stringify({ force: manual }),
+                    body: JSON.stringify({ force: manualRequested.current }),
                 })
                 const data = await response.json()
+                observedSync.current = Date.now()
                 window.dispatchEvent(new Event('noyoutube:feed-updated'))
                 if (!response.ok || data.error) throw new Error(data.error || 'Die Aktualisierung ist fehlgeschlagen.')
+                retryAfter.current = 0
                 setLastUpdated(new Date().toISOString())
                 if (data.notificationWarning) notifications.show({ color: 'orange', message: data.notificationWarning })
             } catch (error) {
+                retryAfter.current = Date.now() + 300000
                 const message = error instanceof Error ? error.message : 'Die Aktualisierung ist fehlgeschlagen.'
                 setError(message)
-                if (manual) notifications.show({ color: 'red', message })
-            } finally { setSyncing(false) }
+                if (manualRequested.current) notifications.show({ color: 'red', message })
+            } finally {
+                manualRequested.current = false
+                setSyncing(false)
+            }
         }
         const promise = work().finally(() => { if (inFlight.current === promise) inFlight.current = null })
         inFlight.current = promise
@@ -67,12 +84,14 @@ function SyncSession({ children }: { children: ReactNode }) {
     const refresh = useCallback(() => run(true), [run])
     useEffect(() => {
         const timer = window.setTimeout(() => { void run() }, 0)
-        const interval = window.setInterval(() => { void run() }, 900000)
+        const interval = window.setInterval(() => { void run() }, 60000)
         const visible = () => { if (document.visibilityState === 'visible') void run() }
+        window.addEventListener('online', visible)
         document.addEventListener('visibilitychange', visible)
         return () => {
             window.clearTimeout(timer)
             window.clearInterval(interval)
+            window.removeEventListener('online', visible)
             document.removeEventListener('visibilitychange', visible)
         }
     }, [run])

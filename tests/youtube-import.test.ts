@@ -77,3 +77,15 @@ test('playlists retain the complete import by default and can use a smaller conf
     assert.equal(requests.length, 1)
     assert.equal(requests[0].max, 15)
 })
+
+test('automatic refresh bypasses stale RSS and falls back to uploads on RSS failure', async context => {
+    const paths: string[] = []
+    context.mock.method(globalThis, 'fetch', async (input: string, options: RequestInit) => {
+        paths.push(new URL(input).pathname)
+        assert.equal(options.cache, 'no-store')
+        if (paths.length === 1) return new Response('', { status: 503 })
+        return Response.json({ items: [] })
+    })
+    await (await youtube).fetchSourceVideos({ ...source, import_limit: 15 })
+    assert.deepEqual(paths, ['/feeds/videos.xml', '/youtube/v3/playlistItems'])
+})

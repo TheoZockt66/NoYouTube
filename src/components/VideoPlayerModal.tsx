@@ -5,6 +5,7 @@ import { FocusTrap } from '@mantine/core'
 import { X, Minimize2, Maximize2, StickyNote, ExternalLink } from 'lucide-react'
 import type { VideoItem } from '@/lib/supabase'
 import { loadYouTubePlayer, type YouTubePlayer } from '@/lib/youtube-player'
+import { playbackProgress } from '@/lib/playback-progress'
 import { VideoNotesPanel } from './VideoNotesPanel'
 
 interface VideoPlayerModalProps {
@@ -14,7 +15,7 @@ interface VideoPlayerModalProps {
 }
 
 export function VideoPlayerModal({ video, onClose, onEnded }: VideoPlayerModalProps) {
-    const { video_id: videoId, title } = video
+    const { video_id: videoId, user_id: userId, title } = video
     const [minimized, setMinimized] = useState(false)
     const [showNotes, setShowNotes] = useState(false)
     const [error, setError] = useState('')
@@ -25,6 +26,17 @@ export function VideoPlayerModal({ video, onClose, onEnded }: VideoPlayerModalPr
 
     useEffect(() => {
         let cancelled = false
+        const progress = playbackProgress(userId, videoId)
+        let playing = false
+        const save = () => {
+            if (playing && player.current) progress.save(player.current.getCurrentTime())
+        }
+        const onVisibilityChange = () => {
+            if (document.hidden) save()
+        }
+        const timer = window.setInterval(save, 5000)
+        document.addEventListener('visibilitychange', onVisibilityChange)
+        window.addEventListener('pagehide', save)
         const host = container.current
         loadYouTubePlayer().then(api => {
             if (cancelled || !host) return
@@ -34,15 +46,25 @@ export function VideoPlayerModal({ video, onClose, onEnded }: VideoPlayerModalPr
                 videoId,
                 width: '100%',
                 height: '100%',
-                playerVars: { autoplay: 1, playsinline: 1, rel: 0, origin: window.location.origin },
+                playerVars: { start: progress.start(), autoplay: 1, playsinline: 1, rel: 0, origin: window.location.origin },
                 events: {
                     onReady: event => {
                         if (cancelled) return
                         event.target.playVideo()
                     },
                     onStateChange: event => {
-                        if (!cancelled && event.data === 0) onEnded(videoId)
-                        if (!cancelled && event.data === 1) setAutoplayBlocked(false)
+                        if (cancelled) return
+                        if (event.data === 0) {
+                            playing = false
+                            progress.save(0)
+                            onEnded(videoId)
+                        } else if (event.data === 1) {
+                            playing = true
+                            setAutoplayBlocked(false)
+                        } else if (event.data === 2) {
+                            save()
+                            playing = false
+                        }
                     },
                     onError: event => {
                         if (cancelled) return
@@ -58,12 +80,16 @@ export function VideoPlayerModal({ video, onClose, onEnded }: VideoPlayerModalPr
             if (!cancelled) setError('Der Player ist nicht erreichbar. Prüfe deine Verbindung oder öffne das Video auf YouTube.')
         })
         return () => {
+            window.clearInterval(timer)
+            document.removeEventListener('visibilitychange', onVisibilityChange)
+            window.removeEventListener('pagehide', save)
+            save()
             cancelled = true
             player.current?.destroy()
             player.current = null
             host?.replaceChildren()
         }
-    }, [videoId, onEnded])
+    }, [videoId, userId, onEnded])
 
     return (
         <div className={minimized ? 'player-shell player-shell--compact' : 'video-modal-overlay'}

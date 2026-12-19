@@ -109,7 +109,7 @@ test('failed imports do not advance the source watermark or claim success', asyn
     assert.equal(db.logs.at(-1)?.status, 'error')
 })
 
-test('manual refresh bypasses cached YouTube feeds while automatic sync can reuse the cache', async context => {
+test('manual and automatic refresh both bypass cached YouTube feeds', async context => {
     const { syncSource } = await syncModule
     const calls: RequestInit[] = []
     context.mock.method(globalThis, 'fetch', (input: string | URL | Request, options?: RequestInit) => {
@@ -120,7 +120,7 @@ test('manual refresh bypasses cached YouTube feeds while automatic sync can reus
     await syncSource(db.client, source, true)
     await syncSource(db.client, source)
     assert.equal(calls[0].cache, 'no-store')
-    assert.equal(calls[1].cache, undefined)
+    assert.equal(calls[1].cache, 'no-store')
 })
 
 test('new imports from another source inherit the watched timestamp and saved state', async context => {
