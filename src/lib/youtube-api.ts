@@ -45,7 +45,11 @@ interface YouTubeVideoInfo {
 
 export async function fetchChannelRSS(channelId: string, force = false): Promise<YouTubeVideoInfo[]> {
     const url = `${YOUTUBE_RSS_BASE}?channel_id=${channelId}`;
-    const res = await fetch(url, { ...(force ? { cache: 'no-store' as const } : { next: { revalidate: 300 } }), signal: AbortSignal.timeout(15000) })
+    let res = await fetch(url, { ...(force ? { cache: 'no-store' as const } : { next: { revalidate: 300 } }), signal: AbortSignal.timeout(15000) })
+    if (res.status >= 500 && !res.headers.has('retry-after')) {
+        await new Promise(resolve => setTimeout(resolve, 750))
+        res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(5000) })
+    }
     if (!res.ok) throw new Error(`RSS fetch failed for channel ${channelId}: ${res.status}`);
 
     const xml = await res.text();
@@ -318,7 +322,17 @@ export async function fetchSourceVideos(source: Pick<Source, 'type' | 'external_
     force = false): Promise<YouTubeVideoInfo[]> {
     const limit = getImportLimit(source)
     if (!isImportLimit(limit)) throw new Error('Ungültiger Importumfang.')
-    if (source.type === 'channel' && limit === 15) return (await fetchChannelRSS(source.external_id, force)).slice(0, 15)
+    if (source.type === 'channel' && limit === 15) {
+        try {
+            return (await fetchChannelRSS(source.external_id, force)).slice(0, limit)
+        } catch (rssError) {
+            if (!YOUTUBE_API_KEY.trim() || YOUTUBE_API_KEY === 'your-youtube-api-key') throw rssError
+            const playlistId = source.uploads_playlist_id || (await resolveChannel(source.external_id))?.uploadsPlaylistId
+            if (!playlistId) throw rssError
+            const result = await fetchPlaylistItems(playlistId, limit, undefined, force)
+            return result.videos.slice(0, limit)
+        }
+    }
     if (source.type === 'playlist') return fetchAllPlaylistItems(source.external_id, force, limit)
     if (!YOUTUBE_API_KEY.trim() || YOUTUBE_API_KEY === 'your-youtube-api-key') {
         throw new Error('Für diesen Importumfang muss die YouTube Schnittstelle auf dem Server eingerichtet sein.')

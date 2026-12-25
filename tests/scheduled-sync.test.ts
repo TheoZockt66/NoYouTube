@@ -22,6 +22,7 @@ function fixture(context: TestContext, sources: Source[] = [], subscriptions: { 
     const control = { sourcesFail: false, failedChannel: '', expireFirstAccountDevices: false }
     context.mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
         const url = new URL(input instanceof Request ? input.url : String(input))
+        if (url.hostname === 'www.googleapis.com') return new Response(null, { status: 503 })
         if (url.hostname === 'www.youtube.com') {
             const channel = url.searchParams.get('channel_id')!
             fetched.push(channel)
@@ -69,7 +70,8 @@ test('daily synchronization fetches every active subscription beyond one databas
     const result = await syncAllSources(db.client)
     assert.deepEqual(db.sourcePages, [0, 500])
     assert.equal(result.results.length, 501)
-    assert.deepEqual(db.fetched, sources.map(source => source.external_id))
+    assert.deepEqual(db.fetched, sources.flatMap(({ external_id }) =>
+        external_id === db.control.failedChannel ? [external_id, external_id] : [external_id]))
     assert.equal(result.results[1].status, 'error')
     assert.equal(result.results.at(-1)?.status, 'success')
     assert.equal(result.results.filter(source => source.status === 'success').length, 500)

@@ -12,6 +12,7 @@ function archive(context: TestContext, total: number, failAt?: number) {
         const resource = url.pathname.split('/').pop()!
         const max = Number(url.searchParams.get('maxResults'))
         requests.push({ resource, max, cache: options?.cache })
+        if (resource === 'videos.xml') return new Response(null, { status: 503 })
         if (resource === 'channels') return Response.json({ items: [{ id: source.external_id, snippet: { title: 'Testkanal', thumbnails: {} },
             contentDetails: { relatedPlaylists: { uploads: source.uploads_playlist_id } } }] })
         assert.equal(resource, 'playlistItems')
@@ -76,4 +77,13 @@ test('playlists retain the complete import by default and can use a smaller conf
     assert.equal((await (await youtube).fetchSourceVideos({ ...playlist, import_limit: 15 })).length, 15)
     assert.equal(requests.length, 1)
     assert.equal(requests[0].max, 15)
+})
+
+test('repeated RSS 503 switches to the uploads API and preserves the 15 video limit', async context => {
+    const requests = archive(context, 100)
+    const videos = await (await youtube).fetchSourceVideos({ ...source, import_limit: null })
+    assert.deepEqual(requests.map(r => r.resource), ['videos.xml', 'videos.xml', 'playlistItems'])
+    assert.equal(requests[1].cache, 'no-store')
+    assert.equal(requests[2].max, 15)
+    assert.equal(videos.length, 15)
 })
